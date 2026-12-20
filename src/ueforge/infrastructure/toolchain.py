@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import platform
 import shutil
+import sys
 from pathlib import Path
 from typing import List, Optional
 
@@ -96,7 +97,7 @@ class SystemToolchainLocator:
             ToolStatus(
                 name="python",
                 found=True,
-                path=shutil.which("python3") or shutil.which("python") or "python",
+                path=sys.executable,
             ),
             ToolStatus(
                 name="git",

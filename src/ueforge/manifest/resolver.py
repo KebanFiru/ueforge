@@ -15,6 +15,7 @@ class TargetResolver:
         self._sources = source_registry or create_default_source_registry()
 
     def resolve(self, manifest: Manifest) -> List[ResolvedTarget]:
+        root = manifest.root.resolve()
         winners: Dict[Path, tuple[int, int, AssetRule]] = {}
 
         for rule_idx, rule in enumerate(manifest.rules):
@@ -24,7 +25,7 @@ class TargetResolver:
             # Validate handler exists early
             self._sources.get_by_kind(rule.source_kind)
 
-            matches = sorted(p.resolve() for p in manifest.root.glob(rule.source_glob) if p.is_file())
+            matches = sorted(p.resolve() for p in root.glob(rule.source_glob) if p.is_file())
             for source_path in matches:
                 prev = winners.get(source_path)
                 cand_key = (rule.priority, rule_idx)
@@ -35,7 +36,7 @@ class TargetResolver:
         for source_path in sorted(winners.keys()):
             priority, _, rule = winners[source_path]
             handler = self._sources.get_by_kind(rule.source_kind)
-            rel = source_path.relative_to(manifest.root).as_posix()
+            rel = source_path.relative_to(root).as_posix()
             asset_name = handler.derive_asset_name(source_path)
             ue5_dest = rule.ue5_dest.format(
                 asset_name=asset_name,

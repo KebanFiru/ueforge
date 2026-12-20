@@ -1,3 +1,4 @@
+import json
 import os
 import runpy
 import sys
@@ -138,7 +139,13 @@ ue5_dest = "/Game/A"
     def test_ueforge_test_command_pass_filter_and_fail(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            py = sys.executable
+            pass_script = root / "pass_hook.py"
+            pass_script.write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+            fail_script = root / "fail_hook.py"
+            fail_script.write_text("import sys\nsys.exit(3)\n", encoding="utf-8")
+
+            pass_cmd = json.dumps(f'"{sys.executable}" pass_hook.py')
+            fail_cmd = json.dumps(f'"{sys.executable}" fail_hook.py')
             manifest_file = root / "ueforge.toml"
             manifest_file.write_text(
                 f'''
@@ -147,11 +154,11 @@ name = "TestsDemo"
 
 [[tests]]
 name = "pass_hook"
-command = "{py} -c \\"import sys; sys.exit(0)\\""
+command = {pass_cmd}
 
 [[tests]]
 name = "fail_hook"
-command = "{py} -c \\"import sys; sys.exit(3)\\""
+command = {fail_cmd}
 ''',
                 encoding="utf-8",
             )

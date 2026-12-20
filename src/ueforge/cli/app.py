@@ -72,7 +72,7 @@ def _cmd_doctor(container: ServiceContainer, args: argparse.Namespace) -> int:
         payload = {s.name: {"found": s.found, "path": s.path, "hint": s.hint} for s in statuses}
         print(json.dumps(payload, indent=2))
         return 0
-    print(f"ueforge {__version__} — Toolchain Doctor")
+    print(f"ueforge {__version__} - Toolchain Doctor")
     for s in statuses:
         badge = "OK  " if s.found else "MISS"
         detail = s.path if s.found else s.hint
@@ -87,7 +87,7 @@ def _cmd_plan(container: ServiceContainer, args: argparse.Namespace) -> int:
         print(plan_path.read_text(encoding="utf-8"))
         return 0
 
-    print(f"ueforge plan — {plan.project_name} ({plan.total_targets} targets: {plan.dirty_targets} dirty, {plan.up_to_date_targets} up-to-date)")
+    print(f"ueforge plan - {plan.project_name} ({plan.total_targets} targets: {plan.dirty_targets} dirty, {plan.up_to_date_targets} up-to-date)")
     for t in plan.targets:
         exp_info = f"{len(t.exports_found)} fbx" if t.exports_found else "no exports yet"
         print(f"  [{t.status:<10}] {t.target_id:<48} [{t.source_kind}] -> {t.ue5_dest} ({t.profile_name}, {exp_info})")

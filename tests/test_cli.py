@@ -1,3 +1,5 @@
+import contextlib
+import io
 import os
 import tempfile
 import unittest
@@ -26,6 +28,24 @@ class TestCLI(unittest.TestCase):
                 self.assertEqual(main(["build-assets", "--dry-run"]), 0)
                 self.assertEqual(main(["sync-ue5", "--emit-only"]), 0)
                 self.assertTrue((root / ".ueforge/generated_ue5_import.py").exists())
+            finally:
+                os.chdir(old_cwd)
+
+    def test_cli_output_is_ascii_safe_for_windows_consoles(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old_cwd = Path.cwd()
+            os.chdir(tmp)
+            try:
+                buf = io.BytesIO()
+                stream = io.TextIOWrapper(buf, encoding="ascii", errors="strict")
+                with contextlib.redirect_stdout(stream):
+                    self.assertEqual(main(["doctor"]), 0)
+                    self.assertEqual(main(["init", "--name", "AsciiDemo"]), 0)
+                    self.assertEqual(main(["plan"]), 0)
+                stream.flush()
+                output = buf.getvalue().decode("ascii")
+                self.assertIn("Toolchain Doctor", output)
+                self.assertIn("ueforge plan - AsciiDemo", output)
             finally:
                 os.chdir(old_cwd)
 

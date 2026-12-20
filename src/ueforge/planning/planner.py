@@ -73,7 +73,8 @@ class IncrementalPlanner:
         force: bool = False,
         name_filter: str = "",
     ) -> BuildPlan:
-        prev_state = self._state.load(manifest.root)
+        root = manifest.root.resolve()
+        prev_state = self._state.load(root)
         planned: List[PlannedTarget] = []
         dirty_count = 0
 
@@ -114,7 +115,7 @@ class IncrementalPlanner:
                     profile_name=t.profile_name,
                     profile=t.profile,
                     input_hash=input_hash,
-                    exports_found=[p.relative_to(manifest.root).as_posix() for p in exports],
+                    exports_found=[p.relative_to(root).as_posix() for p in exports],
                     exports_hash=exports_hash,
                     status=status,
                     reason=reason,
@@ -123,7 +124,7 @@ class IncrementalPlanner:
 
         return BuildPlan(
             project_name=manifest.project_name,
-            root=str(manifest.root),
+            root=str(root),
             uproject=manifest.uproject,
             total_targets=len(planned),
             dirty_targets=dirty_count,
