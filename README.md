@@ -32,6 +32,9 @@ Zero external dependencies — pure Python 3.11+ standard library. Designed for 
 ## Quick Start
 
 ```bash
+# Install from PyPI (use --pre while in alpha)
+pip install --pre ueforge
+# Or install from source:
 pip install -e .
 
 ueforge doctor                     # Inspect python, git, blender, UnrealEditor-Cmd, UBT, cmake, ctest
@@ -136,6 +139,7 @@ PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
 
 CI runs across **Ubuntu & Windows × Python 3.11, 3.12, 3.13** via [.github/workflows/ci.yml](.github/workflows/ci.yml).
+Releases publish automatically to **PyPI** (and manually to **TestPyPI** via `workflow_dispatch`) using OIDC Trusted Publishing in [.github/workflows/publish.yml](.github/workflows/publish.yml) when a `v*` tag is pushed.
 
 ## License
 
