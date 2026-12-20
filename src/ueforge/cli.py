@@ -1,0 +1,201 @@
+"""Command-line interface for ueforge (CMake-like UE5 asset & build pipeline)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import List, Optional
+
+from ueforge import __version__
+from ueforge.blender_runner import run_blender_build
+from ueforge.doctor import inspect_toolchain, toolchain_as_dict
+from ueforge.manifest import (
+    find_manifest,
+    load_manifest,
+    resolve_targets,
+    validate_manifest,
+)
+from ueforge.planner import build_plan, save_plan
+from ueforge.ue5_generator import run_ue5_sync
+
+
+INIT_TEMPLATE = '''[project]
+name = "{project_name}"
+uproject = "ue5/{project_name}.uproject"
+assets_root = "agents/assets"
+shared_deps = []
+
+[profiles.static_mesh]
+import_as_skeletal = false
+auto_generate_collision = false
+combine_meshes = false
+import_uniform_scale = 1.0
+import_materials = true
+import_textures = false
+
+[profiles.skeletal_mesh]
+import_as_skeletal = true
+create_physics_asset = true
+import_animations = false
+import_uniform_scale = 1.0
+import_materials = true
+import_textures = false
+
+[[rules]]
+name = "static_assets"
+script_glob = "agents/assets/*/*/generate_*.py"
+export_glob = "export/*.fbx"
+ue5_dest = "/Game/Assets/{asset_name_pascal}"
+profile = "static_mesh"
+priority = 10
+'''
+
+
+def _load_plan(args: argparse.Namespace, force: bool = False, name_filter: str = ""):
+    explicit = Path(args.manifest) if getattr(args, "manifest", None) else None
+    manifest_path = find_manifest(Path.cwd(), explicit)
+    manifest = load_manifest(manifest_path)
+    targets = resolve_targets(manifest)
+    plan = build_plan(manifest, targets, force=force, name_filter=name_filter)
+    return manifest, plan
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    target = Path.cwd() / "ueforge.toml"
+    if target.exists() and not args.force:
+        print(f"[ueforge] {target} already exists (use --force to overwrite).", file=sys.stderr)
+        return 1
+    project_name = args.name or Path.cwd().name
+    target.write_text(INIT_TEMPLATE.replace("{project_name}", project_name), encoding="utf-8")
+    print(f"[ueforge] Created {target}")
+    return 0
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    statuses = inspect_toolchain()
+    if args.json:
+        print(json.dumps(toolchain_as_dict(statuses), indent=2))
+        return 0
+    print(f"ueforge {__version__} — Toolchain Doctor")
+    for s in statuses:
+        badge = "OK  " if s.found else "MISS"
+        detail = s.path if s.found else s.hint
+        print(f"  [{badge}] {s.name:<18} {detail}")
+    return 0
+
+
+def cmd_plan(args: argparse.Namespace) -> int:
+    _, plan = _load_plan(args, force=args.force, name_filter=args.filter or "")
+    plan_path = save_plan(Path(plan.root), plan)
+
+    if args.json:
+        print(plan_path.read_text(encoding="utf-8"))
+        return 0
+
+    print(f"ueforge plan — {plan.project_name} ({plan.total_targets} targets: {plan.dirty_targets} dirty, {plan.up_to_date_targets} up-to-date)")
+    for t in plan.targets:
+        exp_info = f"{len(t.exports_found)} fbx" if t.exports_found else "no exports yet"
+        print(f"  [{t.status:<10}] {t.target_id:<48} -> {t.ue5_dest} ({t.profile_name}, {exp_info})")
+    print(f"Plan saved: {plan_path}")
+    return 0
+
+
+def cmd_verify(args: argparse.Namespace) -> int:
+    explicit = Path(args.manifest) if getattr(args, "manifest", None) else None
+    manifest_path = find_manifest(Path.cwd(), explicit)
+    manifest = load_manifest(manifest_path)
+    errors = validate_manifest(manifest)
+    if errors:
+        print("[ueforge] Validation FAILED:", file=sys.stderr)
+        for err in errors:
+            print(f"  - {err}", file=sys.stderr)
+        return 1
+    targets = resolve_targets(manifest)
+    print(f"[ueforge] Validation PASSED ({len(targets)} target(s) resolved cleanly).")
+    return 0
+
+
+def cmd_build_assets(args: argparse.Namespace) -> int:
+    _, plan = _load_plan(args, force=args.force, name_filter=args.filter or "")
+    save_plan(Path(plan.root), plan)
+    try:
+        res = run_blender_build(plan, dry_run=args.dry_run, blender_bin=args.blender)
+    except RuntimeError as exc:
+        print(f"[ueforge] Error: {exc}", file=sys.stderr)
+        return 2
+
+    print(f"[ueforge] Built: {res.built}, Skipped (up-to-date): {res.skipped}, Failed: {len(res.failed or [])}")
+    return 1 if res.failed else 0
+
+
+def cmd_sync_ue5(args: argparse.Namespace) -> int:
+    _, plan = _load_plan(args, force=args.force, name_filter=args.filter or "")
+    save_plan(Path(plan.root), plan)
+    output = Path(args.output) if args.output else None
+    try:
+        run_ue5_sync(
+            plan,
+            emit_only=args.emit_only,
+            output_path=output,
+            unreal_cmd=args.unreal_cmd,
+            include_missing=args.include_missing or args.emit_only,
+        )
+    except RuntimeError as exc:
+        print(f"[ueforge] Error: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="ueforge",
+        description="CMake-like declarative, incremental Blender-to-UE5 asset & build pipeline.",
+    )
+    parser.add_argument("--version", action="version", version=f"ueforge {__version__}")
+    parser.add_argument("-f", "--manifest", help="Path to ueforge.toml or ueforge.json")
+
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_init = sub.add_parser("init", help="Scaffold a ueforge.toml in the current directory.")
+    p_init.add_argument("--name", help="Project name")
+    p_init.add_argument("--force", action="store_true", help="Overwrite existing ueforge.toml")
+    p_init.set_defaults(func=cmd_init)
+
+    p_doc = sub.add_parser("doctor", help="Inspect available Blender, UE5, and CMake tools.")
+    p_doc.add_argument("--json", action="store_true", help="Output JSON")
+    p_doc.set_defaults(func=cmd_doctor)
+
+    p_plan = sub.add_parser("plan", help="Discover dynamic targets and emit .ueforge/plan.json.")
+    p_plan.add_argument("--force", action="store_true", help="Mark all targets dirty")
+    p_plan.add_argument("--filter", help="Substring filter for target ID or asset name")
+    p_plan.add_argument("--json", action="store_true", help="Print plan JSON")
+    p_plan.set_defaults(func=cmd_plan)
+
+    p_ver = sub.add_parser("verify", help="Validate manifest rules, profiles, and target paths.")
+    p_ver.set_defaults(func=cmd_verify)
+
+    p_bld = sub.add_parser("build-assets", help="Run Blender headless for dirty targets only.")
+    p_bld.add_argument("--dry-run", action="store_true", help="Print Blender commands without executing")
+    p_bld.add_argument("--force", action="store_true", help="Rebuild all targets")
+    p_bld.add_argument("--filter", help="Substring filter")
+    p_bld.add_argument("--blender", help="Explicit Blender executable path")
+    p_bld.set_defaults(func=cmd_build_assets)
+
+    p_sync = sub.add_parser("sync-ue5", help="Emit UE5 Python import script and optionally execute headless.")
+    p_sync.add_argument("--emit-only", action="store_true", help="Only emit script (no UE5 required)")
+    p_sync.add_argument("--include-missing", action="store_true", help="Include expected FBX paths not yet built")
+    p_sync.add_argument("--output", help="Custom output path for generated UE5 Python script")
+    p_sync.add_argument("--force", action="store_true", help="Mark all targets dirty")
+    p_sync.add_argument("--filter", help="Substring filter")
+    p_sync.add_argument("--unreal-cmd", help="Explicit UnrealEditor-Cmd path")
+    p_sync.set_defaults(func=cmd_sync_ue5)
+
+    return parser
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return args.func(args)
