@@ -99,22 +99,55 @@ def _build_fbx_options(profile: dict) -> "unreal.FbxImportUI":
     return opts
 
 
+def _is_gltf(path: Path) -> bool:
+    return path.suffix.lower() in (".gltf", ".glb")
+
+
+def _import_via_interchange(asset_path: Path, ue5_dest: str) -> bool:
+    im = unreal.InterchangeManager.get_interchange_manager_scripted()
+    source_data = unreal.InterchangeManager.create_source_data(str(asset_path))
+    params = unreal.ImportAssetParameters()
+    params.is_automated = True
+    params.replace_existing = True
+    return bool(im.import_asset(ue5_dest, source_data, params))
+
+
 def import_all_assets(skip_missing: bool = False) -> int:
     asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
     tasks = []
+    imported_count = 0
     dest_dirs = set()
 
     for item in IMPORT_ITEMS:
-        fbx = Path(item["fbx_path"])
-        if not fbx.exists():
-            msg = f"[ueforge] Missing FBX for {{item['target_id']}}: {{fbx}}"
+        asset_path = Path(item["fbx_path"])
+        if not asset_path.exists():
+            msg = f"[ueforge] Missing asset file for {{item['target_id']}}: {{asset_path}}"
             if skip_missing:
                 unreal.log_warning(msg)
                 continue
             raise FileNotFoundError(msg)
 
+        if _is_gltf(asset_path):
+            if hasattr(unreal, "InterchangeManager"):
+                if _import_via_interchange(asset_path, item["ue5_dest"]):
+                    imported_count += 1
+                    dest_dirs.add(item["ue5_dest"])
+                else:
+                    unreal.log_warning(f"[ueforge] Interchange import failed for {{item['target_id']}}: {{asset_path}}")
+                continue
+            task = unreal.AssetImportTask()
+            task.filename = str(asset_path)
+            task.destination_path = item["ue5_dest"]
+            task.automated = True
+            task.replace_existing = True
+            task.save = True
+            task.options = None
+            tasks.append(task)
+            dest_dirs.add(item["ue5_dest"])
+            continue
+
         task = unreal.AssetImportTask()
-        task.filename = str(fbx)
+        task.filename = str(asset_path)
         task.destination_path = item["ue5_dest"]
         task.automated = True
         task.replace_existing = True
@@ -123,17 +156,19 @@ def import_all_assets(skip_missing: bool = False) -> int:
         tasks.append(task)
         dest_dirs.add(item["ue5_dest"])
 
-    if not tasks:
+    if tasks:
+        asset_tools.import_asset_tasks(tasks)
+        imported_count += len(tasks)
+
+    if imported_count == 0:
         unreal.log_warning("[ueforge] No import tasks queued.")
         return 0
-
-    asset_tools.import_asset_tasks(tasks)
 
     for dest in sorted(dest_dirs):
         unreal.EditorAssetLibrary.save_directory(dest, only_if_is_dirty=False, recursive=True)
 
-    unreal.log(f"[ueforge] Successfully imported {{len(tasks)}} asset file(s) across {{len(dest_dirs)}} folder(s).")
-    return len(tasks)
+    unreal.log(f"[ueforge] Successfully imported {{imported_count}} asset file(s) across {{len(dest_dirs)}} folder(s).")
+    return imported_count
 
 
 if __name__ == "__main__":

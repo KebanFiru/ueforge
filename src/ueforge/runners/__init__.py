@@ -14,6 +14,7 @@ from ueforge.runners.ue5_scaffolder import (
     UE5ScaffoldService,
     render_ue5_scaffold_script,
 )
+from ueforge.runners.watcher import WatchService
 
 __all__ = [
     "BlenderAssetBuilder",
@@ -23,6 +24,7 @@ __all__ = [
     "TestRunnerService",
     "UE5ImportService",
     "UE5ScaffoldService",
+    "WatchService",
     "collect_import_entries",
     "render_ue5_import_script",
     "render_ue5_scaffold_script",

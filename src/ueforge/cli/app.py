@@ -186,6 +186,24 @@ def _cmd_build_cpp(container: ServiceContainer, args: argparse.Namespace) -> int
         return 2
 
 
+def _cmd_watch(container: ServiceContainer, args: argparse.Namespace) -> int:
+    explicit = Path(args.manifest) if getattr(args, "manifest", None) else None
+    manifest_path = find_manifest(Path.cwd(), explicit)
+    container.watcher.watch(
+        manifest_path,
+        poll_interval=args.interval,
+        debounce_sec=args.debounce,
+        name_filter=args.filter or "",
+        dry_run=args.dry_run,
+        blender_bin=args.blender,
+        sync_ue5=args.sync_ue5,
+        emit_only=args.emit_only,
+        unreal_cmd=args.unreal_cmd,
+        run_initial=args.run_initial,
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ueforge",
@@ -248,6 +266,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_cpp.add_argument("--build-tool", help="Explicit Build.bat/Build.sh path")
     p_cpp.add_argument("--dry-run", action="store_true", help="Print Build command without executing")
     p_cpp.set_defaults(handler=_cmd_build_cpp)
+
+    p_watch = sub.add_parser("watch", help="Watch .blend/script/glTF/manifest files and rebuild changed targets.")
+    p_watch.add_argument("--interval", type=float, default=0.5, help="Poll interval in seconds (default: 0.5)")
+    p_watch.add_argument("--debounce", type=float, default=0.3, help="Debounce window in seconds (default: 0.3)")
+    p_watch.add_argument("--filter", help="Substring filter for target ID or asset name")
+    p_watch.add_argument("--dry-run", action="store_true", help="Print Blender commands without executing")
+    p_watch.add_argument("--blender", help="Explicit Blender executable path")
+    p_watch.add_argument("--sync-ue5", action="store_true", help="Run UE5 import after successful asset builds")
+    p_watch.add_argument("--emit-only", action="store_true", help="Emit UE5 import script after successful builds")
+    p_watch.add_argument("--unreal-cmd", help="Explicit UnrealEditor-Cmd path")
+    p_watch.add_argument("--run-initial", action="store_true", help="Run one build cycle immediately on startup")
+    p_watch.set_defaults(handler=_cmd_watch)
 
     return parser
 

@@ -57,11 +57,11 @@ class FakeToolchain:
         return [ToolStatus("blender", True, "/fake/blender")]
 
 
-class GltfSourceHandler:
+class UsdSourceHandler:
     """Custom extension proving Open/Closed Principle without editing any core file."""
 
-    kind = "raw_gltf"
-    manifest_key = "gltf_glob"
+    kind = "raw_usd"
+    manifest_key = "usd_glob"
     uses_shared_deps = False
 
     def derive_asset_name(self, source_path: Path) -> str:
@@ -74,16 +74,16 @@ class GltfSourceHandler:
         return [target.source_path] if target.source_path.is_file() else []
 
     def build_command(self, tool_bin: str, target: PlannedTarget) -> Optional[List[str]]:
-        return [tool_bin, "--convert-gltf", target.source_abs]
+        return [tool_bin, "--convert-usd", target.source_abs]
 
 
 class TestSolidExtensibility(unittest.TestCase):
     def test_custom_source_handler_and_injected_dependencies(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            gltf = root / "models/chest.gltf"
-            gltf.parent.mkdir(parents=True)
-            gltf.write_text("{}", encoding="utf-8")
+            usd = root / "models/chest.usd"
+            usd.parent.mkdir(parents=True)
+            usd.write_text("#usda 1.0\n", encoding="utf-8")
 
             manifest_file = root / "ueforge.toml"
             manifest_file.write_text(
@@ -95,9 +95,9 @@ name = "SolidDemo"
 target = "SolidEditor"
 
 [[rules]]
-name = "gltf_models"
-gltf_glob = "models/*.gltf"
-ue5_dest = "/Game/Assets/Gltf/{asset_name_pascal}"
+name = "usd_models"
+usd_glob = "models/*.usd"
+ue5_dest = "/Game/Assets/Usd/{asset_name_pascal}"
 profile = "static_mesh"
 
 [[tests]]
@@ -109,7 +109,7 @@ command = "echo ok"
 
             # Register custom SourceHandler (OCP / LSP)
             registry = create_default_source_registry()
-            registry.register(GltfSourceHandler())
+            registry.register(UsdSourceHandler())
 
             # Inject pure in-memory fakes (DIP / ISP) — zero disk cache or subprocesses!
             state = InMemoryStateStore()
@@ -119,8 +119,8 @@ command = "echo ok"
             manifest = ManifestLoader(source_registry=registry).load(manifest_file)
             targets = TargetResolver(source_registry=registry).resolve(manifest)
             self.assertEqual(len(targets), 1)
-            self.assertEqual(targets[0].source_kind, "raw_gltf")
-            self.assertEqual(targets[0].ue5_dest, "/Game/Assets/Gltf/Chest")
+            self.assertEqual(targets[0].source_kind, "raw_usd")
+            self.assertEqual(targets[0].ue5_dest, "/Game/Assets/Usd/Chest")
 
             planner = IncrementalPlanner(state_store=state, source_registry=registry)
             plan = planner.create_plan(manifest, targets)
@@ -131,7 +131,7 @@ command = "echo ok"
             self.assertEqual(build_res.built, 1)
             self.assertEqual(state.saves, 1)
             self.assertEqual(executor.commands[0][0], "/fake/blender")
-            self.assertEqual(executor.commands[0][1], "--convert-gltf")
+            self.assertEqual(executor.commands[0][1], "--convert-usd")
 
             # After marking synced in memory, target becomes UP_TO_DATE
             mark_target_synced(state.data, plan.targets[0], "ue5_import")

@@ -144,6 +144,16 @@ class BuildAssetsResult:
 
 
 @dataclass
+class WatchCycleResult:
+    changed_files: List[str] = field(default_factory=list)
+    built: int = 0
+    skipped: int = 0
+    failed: List[str] = field(default_factory=list)
+    synced: bool = False
+    error: Optional[str] = None
+
+
+@dataclass
 class ImportEntry:
     target_id: str
     fbx_path: str

@@ -17,6 +17,7 @@ from ueforge.domain.models import (
     TestHookResult,
     TestRunSummary,
     ToolStatus,
+    WatchCycleResult,
 )
 from ueforge.domain.profiles import (
     DEFAULT_PROFILES,
@@ -45,5 +46,6 @@ __all__ = [
     "ToolStatus",
     "VALID_INPUT_VALUE_TYPES",
     "VALID_MATERIAL_KINDS",
+    "WatchCycleResult",
     "to_pascal_case",
 ]

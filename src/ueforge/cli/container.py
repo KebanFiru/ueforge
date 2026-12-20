@@ -17,6 +17,7 @@ from ueforge.runners.cpp_builder import CppBuildService
 from ueforge.runners.test_runner import TestRunnerService
 from ueforge.runners.ue5_importer import UE5ImportService
 from ueforge.runners.ue5_scaffolder import UE5ScaffoldService
+from ueforge.runners.watcher import WatchService
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,7 @@ class ServiceContainer:
     test_runner: TestRunnerService
     ue5_importer: UE5ImportService
     ue5_scaffolder: UE5ScaffoldService
+    watcher: WatchService
 
 
 def create_default_container() -> ServiceContainer:
@@ -45,6 +47,9 @@ def create_default_container() -> ServiceContainer:
     validator = ManifestValidator(resolver=resolver)
     planner = IncrementalPlanner(state_store=state_store, source_registry=sources)
 
+    blender_builder = BlenderAssetBuilder(executor, toolchain, state_store, sources)
+    ue5_importer = UE5ImportService(executor, toolchain, state_store)
+
     return ServiceContainer(
         sources=sources,
         toolchain=toolchain,
@@ -52,9 +57,10 @@ def create_default_container() -> ServiceContainer:
         resolver=resolver,
         validator=validator,
         planner=planner,
-        blender_builder=BlenderAssetBuilder(executor, toolchain, state_store, sources),
+        blender_builder=blender_builder,
         cpp_builder=CppBuildService(executor, toolchain),
         test_runner=TestRunnerService(executor),
-        ue5_importer=UE5ImportService(executor, toolchain, state_store),
+        ue5_importer=ue5_importer,
         ue5_scaffolder=UE5ScaffoldService(executor, toolchain),
+        watcher=WatchService(loader, resolver, planner, blender_builder, ue5_importer),
     )

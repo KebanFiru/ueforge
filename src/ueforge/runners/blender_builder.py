@@ -37,9 +37,15 @@ class BlenderAssetBuilder:
         dirty = [t for t in plan.targets if t.status == "DIRTY"]
         result.skipped = len(plan.targets) - len(dirty)
 
+        root = Path(plan.root)
+        state = self._state.load(root)
         commands: List[tuple[PlannedTarget, List[str]]] = []
         resolved_bin = blender_bin or self._toolchain.find_blender()
         for target in dirty:
+            prev_blender_hash = state.get(target.target_id, {}).get("last_blender_input_hash")
+            if target.reason != "forced" and prev_blender_hash == target.input_hash and bool(target.exports_found):
+                result.skipped += 1
+                continue
             cmd = self.build_command(resolved_bin or "blender", target)
             if cmd is None:
                 result.skipped += 1
@@ -54,9 +60,6 @@ class BlenderAssetBuilder:
                 "Blender executable not found. Install Blender, pass --blender, "
                 "set UEFORGE_BLENDER, or run with --dry-run."
             )
-
-        root = Path(plan.root)
-        state = self._state.load(root)
 
         for target, cmd in commands:
             if dry_run:

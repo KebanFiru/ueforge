@@ -13,10 +13,12 @@ Zero external dependencies — pure Python 3.11+ standard library. Designed for 
 
 ## Features
 
-- **Three asset workflows (`[[rules]]`):**
+- **Four asset workflows (`[[rules]]`):**
   - `blend_glob` — Artist-authored `.blend` files exported headlessly via built-in `_blend_export_helper.py`.
   - `script_glob` — Procedural Blender Python (`bpy`) generator scripts (`generate_*.py`).
   - `fbx_glob` — Raw `.fbx` files imported incrementally without launching Blender.
+  - `gltf_glob` — Raw `.gltf` / `.glb` files imported via UE5 Interchange (`InterchangeManager`) without launching Blender.
+- **Watch mode (`ueforge watch`):** Pure-stdlib polling watcher with debounce that rebuilds only changed `.blend`/script targets and optionally refreshes/runs UE5 import.
 - **Declarative UE5 `.uasset` scaffolding (`ueforge scaffold-ue5`):**
   - `[[materials]]` — Material Parameter Collections (`mpc`), Custom HLSL Materials (`custom_hlsl`), and Material Instances (`material_instance`).
   - `[[enhanced_input]]` — `InputAction` (`Boolean`, `Axis1D`, `Axis2D`, `Axis3D`) + `InputMappingContext` key bindings.
@@ -40,6 +42,8 @@ ueforge test                       # Run [[tests]] hooks (e.g. CMake/CTest)
 
 ueforge build-assets --dry-run     # Preview dirty Blender builds
 ueforge build-assets               # Export dirty .blend / bpy assets to FBX
+ueforge watch                      # Watch .blend/script/glTF files and rebuild on save
+ueforge watch --sync-ue5           # Watch, export via Blender, and import into UE5
 ueforge build-cpp --dry-run        # Preview UnrealBuildTool command
 ueforge build-cpp                  # Compile UE5 C++ target
 
@@ -69,6 +73,12 @@ configuration = "Development"
 name = "props_blend"
 blend_glob = "art/props/*.blend"
 ue5_dest = "/Game/Assets/Props/{asset_name_pascal}"
+profile = "static_mesh"
+
+[[rules]]
+name = "vendor_gltf"
+gltf_glob = "art/gltf/*.glb"
+ue5_dest = "/Game/Assets/Gltf/{asset_name_pascal}"
 profile = "static_mesh"
 
 [[materials]]
@@ -115,7 +125,7 @@ src/ueforge/
 ├── planning/        # SHA-256 hasher, JsonFileStateStore, IncrementalPlanner
 ├── infrastructure/  # SubprocessExecutor & SystemToolchainLocator (single source of truth)
 ├── runners/         # BlenderAssetBuilder, CppBuildService, TestRunnerService,
-│                    # UE5ImportService, UE5ScaffoldService
+│                    # UE5ImportService, UE5ScaffoldService, WatchService
 └── cli/             # ServiceContainer (Composition Root) & thin argparse router
 ```
 

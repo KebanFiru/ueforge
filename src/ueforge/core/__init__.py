@@ -11,6 +11,7 @@ from ueforge.core.sources import (
     BlendFileSourceHandler,
     PythonScriptSourceHandler,
     RawFbxSourceHandler,
+    RawGltfSourceHandler,
     SourceHandlerRegistry,
     create_default_source_registry,
 )
@@ -21,6 +22,7 @@ __all__ = [
     "ManifestParser",
     "PythonScriptSourceHandler",
     "RawFbxSourceHandler",
+    "RawGltfSourceHandler",
     "SourceHandler",
     "SourceHandlerRegistry",
     "StateStore",
