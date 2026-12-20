@@ -18,6 +18,7 @@ from ueforge.manifest import (
     validate_manifest,
 )
 from ueforge.planner import build_plan, save_plan
+from ueforge.test_runner import run_test_hooks
 from ueforge.ue5_generator import run_ue5_sync
 
 
@@ -97,9 +98,17 @@ def cmd_plan(args: argparse.Namespace) -> int:
     print(f"ueforge plan — {plan.project_name} ({plan.total_targets} targets: {plan.dirty_targets} dirty, {plan.up_to_date_targets} up-to-date)")
     for t in plan.targets:
         exp_info = f"{len(t.exports_found)} fbx" if t.exports_found else "no exports yet"
-        print(f"  [{t.status:<10}] {t.target_id:<48} -> {t.ue5_dest} ({t.profile_name}, {exp_info})")
+        print(f"  [{t.status:<10}] {t.target_id:<48} [{t.source_kind}] -> {t.ue5_dest} ({t.profile_name}, {exp_info})")
     print(f"Plan saved: {plan_path}")
     return 0
+
+
+def cmd_test(args: argparse.Namespace) -> int:
+    explicit = Path(args.manifest) if getattr(args, "manifest", None) else None
+    manifest_path = find_manifest(Path.cwd(), explicit)
+    manifest = load_manifest(manifest_path)
+    summary = run_test_hooks(manifest, name_filter=args.filter or "", dry_run=args.dry_run)
+    return 1 if summary.failed > 0 else 0
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
@@ -191,6 +200,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_sync.add_argument("--filter", help="Substring filter")
     p_sync.add_argument("--unreal-cmd", help="Explicit UnrealEditor-Cmd path")
     p_sync.set_defaults(func=cmd_sync_ue5)
+
+    p_tst = sub.add_parser("test", help="Run [[tests]] hooks declared in ueforge.toml.")
+    p_tst.add_argument("--filter", help="Substring filter for test hook name")
+    p_tst.add_argument("--dry-run", action="store_true", help="Print test commands without running")
+    p_tst.set_defaults(func=cmd_test)
 
     return parser
 

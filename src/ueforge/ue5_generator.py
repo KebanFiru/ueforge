@@ -44,7 +44,7 @@ def collect_import_entries(plan: BuildPlan, include_missing: bool = False) -> Li
             entries.append(
                 ImportEntry(
                     target_id=target.target_id,
-                    fbx_path=(Path(target.script_abs).parent / "export" / f"{target.asset_name}.fbx").as_posix(),
+                    fbx_path=Path(target.expected_export_abs).as_posix(),
                     ue5_dest=target.ue5_dest,
                     profile_name=target.profile_name,
                     profile=target.profile,

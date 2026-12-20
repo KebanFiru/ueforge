@@ -47,7 +47,7 @@ def save_state(root: Path, targets_state: Dict[str, Dict[str, Any]]) -> Path:
     cache_dir = get_cache_dir(root)
     cache_dir.mkdir(parents=True, exist_ok=True)
     state_path = cache_dir / STATE_FILE_NAME
-    payload = {"schema_version": 1, "targets": targets_state}
+    payload = {"schema_version": 2, "targets": targets_state}
     state_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return state_path
 
@@ -60,7 +60,8 @@ def compute_target_input_hash(manifest: Manifest, target: ResolvedTarget) -> str
 
     return _sha256_json(
         {
-            "script": _sha256_file(target.script_path),
+            "source_kind": target.source_kind,
+            "source": _sha256_file(target.source_path),
             "deps": dep_hashes,
             "profile_name": target.profile_name,
             "profile": target.profile,
@@ -71,7 +72,11 @@ def compute_target_input_hash(manifest: Manifest, target: ResolvedTarget) -> str
 
 
 def discover_exports(target: ResolvedTarget) -> List[Path]:
-    asset_dir = target.script_path.parent
+    if target.source_kind == "raw_fbx":
+        return [target.source_path] if target.source_path.is_file() else []
+    if target.source_kind == "blend_file":
+        return [target.expected_export_path] if target.expected_export_path.is_file() else []
+    asset_dir = target.source_path.parent
     return sorted(p.resolve() for p in asset_dir.glob(target.export_glob) if p.is_file())
 
 
@@ -86,8 +91,10 @@ class PlannedTarget:
     target_id: str
     asset_name: str
     rule_name: str
+    source_kind: str
     script_rel: str
     script_abs: str
+    expected_export_abs: str
     ue5_dest: str
     profile_name: str
     profile: Dict[str, Any]
@@ -147,8 +154,10 @@ def build_plan(
                 target_id=t.target_id,
                 asset_name=t.asset_name,
                 rule_name=t.rule_name,
-                script_rel=t.script_rel,
-                script_abs=str(t.script_path),
+                source_kind=t.source_kind,
+                script_rel=t.source_rel,
+                script_abs=str(t.source_path),
+                expected_export_abs=str(t.expected_export_path),
                 ue5_dest=t.ue5_dest,
                 profile_name=t.profile_name,
                 profile=t.profile,
