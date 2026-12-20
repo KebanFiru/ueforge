@@ -5,9 +5,8 @@ import types
 import unittest
 from pathlib import Path
 
+from ueforge.cli import create_default_container
 from ueforge.manifest import load_manifest, resolve_targets
-from ueforge.planner import build_plan
-from ueforge.ue5_generator import emit_ue5_import_script
 
 
 class TestUE5Generator(unittest.TestCase):
@@ -49,9 +48,10 @@ profile = "skeletal_mesh"
                 encoding="utf-8",
             )
 
+            container = create_default_container()
             m = load_manifest(manifest_file)
-            plan = build_plan(m, resolve_targets(m))
-            out_script = emit_ue5_import_script(plan)
+            plan = container.planner.create_plan(m, resolve_targets(m))
+            out_script = container.ue5_importer.emit_script(plan)
             self.assertTrue(out_script.exists())
 
             imported_tasks = []
@@ -100,7 +100,6 @@ profile = "skeletal_mesh"
 
             self.assertEqual(len(imported_tasks), 2)
             self.assertEqual(sorted(saved_dirs), ["/Game/Assets/Characters/Pirate", "/Game/Assets/Ships/Sloop"])
-
             by_dest = {t.destination_path: t for t in imported_tasks}
             self.assertFalse(by_dest["/Game/Assets/Ships/Sloop"].options.static_mesh_import_data.auto_generate_collision)
             self.assertTrue(by_dest["/Game/Assets/Characters/Pirate"].options.import_as_skeletal)

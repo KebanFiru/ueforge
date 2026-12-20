@@ -6,10 +6,8 @@ import types
 import unittest
 from pathlib import Path
 
-from ueforge.cli import main
-from ueforge.cpp_builder import build_cpp_command
+from ueforge.cli import create_default_container, main
 from ueforge.manifest import load_manifest, validate_manifest
-from ueforge.ue5_scaffold import emit_ue5_scaffold_script
 
 
 class TestV03Scaffolding(unittest.TestCase):
@@ -71,17 +69,17 @@ properties = { TeamId = 1, HullRef = "/Game/Materials/MI_Team_Red" }
                 encoding="utf-8",
             )
 
+            container = create_default_container()
             m = load_manifest(manifest_file)
             self.assertEqual(validate_manifest(m), [])
 
-            # Check build-cpp command construction
-            cpp_cmd = build_cpp_command(m, "Build.bat")
+            cpp_cmd = container.cpp_builder.build_command(m, "Build.bat")
             self.assertEqual(cpp_cmd[0], "Build.bat")
             self.assertEqual(cpp_cmd[1], "DemoEditor")
             self.assertEqual(cpp_cmd[2], "Win64")
             self.assertEqual(cpp_cmd[3], "Development")
 
-            out_script = emit_ue5_scaffold_script(m)
+            out_script = container.ue5_scaffolder.emit_script(m)
             self.assertTrue(out_script.exists())
 
             created_assets = {}
@@ -193,7 +191,6 @@ properties = { TeamId = 1, HullRef = "/Game/Materials/MI_Team_Red" }
             self.assertEqual(len(mapped_keys), 5)
             self.assertEqual(sorted(saved_dirs), ["/Game/Blueprints", "/Game/Input", "/Game/Materials"])
 
-            # Verify CLI dry-run & emit-only work
             old_cwd = Path.cwd()
             os.chdir(root)
             try:

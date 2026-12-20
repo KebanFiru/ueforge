@@ -2,7 +2,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ueforge.manifest import load_manifest, resolve_targets, to_pascal_case, validate_manifest
+from ueforge.domain.profiles import to_pascal_case
+from ueforge.manifest import load_manifest, resolve_targets, validate_manifest
 
 
 class TestManifest(unittest.TestCase):

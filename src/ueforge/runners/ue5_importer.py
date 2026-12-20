@@ -1,27 +1,18 @@
-"""Generates a standalone UE5 Python (`unreal`) import script from a BuildPlan."""
+"""UE5 FBX import script emitter and headless execution service (SRP/DIP)."""
 
 from __future__ import annotations
 
 import json
-import subprocess
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
-from ueforge.doctor import _find_unreal_editor_cmd
-from ueforge.planner import BuildPlan, get_cache_dir, load_state, mark_target_synced, save_state
+from ueforge.core.protocols import CommandExecutor, StateStore, ToolchainLocator
+from ueforge.domain.models import BuildPlan, ImportEntry
+from ueforge.planning.planner import mark_target_synced
+from ueforge.planning.state_store import get_cache_dir
 
 
-GENERATED_SCRIPT_NAME = "generated_ue5_import.py"
-
-
-@dataclass
-class ImportEntry:
-    target_id: str
-    fbx_path: str
-    ue5_dest: str
-    profile_name: str
-    profile: Dict[str, Any]
+GENERATED_IMPORT_SCRIPT_NAME = "generated_ue5_import.py"
 
 
 def collect_import_entries(plan: BuildPlan, include_missing: bool = False) -> List[ImportEntry]:
@@ -150,72 +141,80 @@ if __name__ == "__main__":
 '''
 
 
-def emit_ue5_import_script(
-    plan: BuildPlan,
-    output_path: Optional[Path] = None,
-    include_missing: bool = False,
-) -> Path:
-    entries = collect_import_entries(plan, include_missing=include_missing)
-    script_text = render_ue5_import_script(plan, entries)
+class UE5ImportService:
+    def __init__(
+        self,
+        executor: CommandExecutor,
+        toolchain: ToolchainLocator,
+        state_store: StateStore,
+    ) -> None:
+        self._executor = executor
+        self._toolchain = toolchain
+        self._state = state_store
 
-    target_path = output_path
-    if target_path is None:
-        cache_dir = get_cache_dir(Path(plan.root))
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        target_path = cache_dir / GENERATED_SCRIPT_NAME
-    else:
-        target_path.parent.mkdir(parents=True, exist_ok=True)
+    def emit_script(
+        self,
+        plan: BuildPlan,
+        output_path: Optional[Path] = None,
+        include_missing: bool = False,
+    ) -> Path:
+        entries = collect_import_entries(plan, include_missing=include_missing)
+        script_text = render_ue5_import_script(plan, entries)
 
-    target_path.write_text(script_text, encoding="utf-8")
-    return target_path
+        if output_path is None:
+            cache_dir = get_cache_dir(Path(plan.root))
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            target_path = cache_dir / GENERATED_IMPORT_SCRIPT_NAME
+        else:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            target_path = output_path
 
+        target_path.write_text(script_text, encoding="utf-8")
+        return target_path
 
-def run_ue5_sync(
-    plan: BuildPlan,
-    emit_only: bool = False,
-    output_path: Optional[Path] = None,
-    unreal_cmd: Optional[str] = None,
-    include_missing: bool = False,
-) -> Path:
-    script_path = emit_ue5_import_script(
-        plan,
-        output_path=output_path,
-        include_missing=include_missing,
-    )
-    print(f"[ueforge] Emitted UE5 import script -> {script_path}")
+    def sync(
+        self,
+        plan: BuildPlan,
+        emit_only: bool = False,
+        output_path: Optional[Path] = None,
+        unreal_cmd: Optional[str] = None,
+        include_missing: bool = False,
+    ) -> Path:
+        script_path = self.emit_script(plan, output_path=output_path, include_missing=include_missing)
+        print(f"[ueforge] Emitted UE5 import script -> {script_path}")
 
-    if emit_only:
+        if emit_only:
+            return script_path
+
+        if not plan.uproject:
+            raise RuntimeError("Manifest [project].uproject is empty; cannot launch UnrealEditor-Cmd.")
+
+        editor_bin = unreal_cmd or self._toolchain.find_unreal_editor_cmd()
+        if not editor_bin:
+            raise RuntimeError(
+                "UnrealEditor-Cmd not found. Install UE5, set UE_ROOT / UEFORGE_UNREAL_EDITOR_CMD, "
+                "or run with --emit-only to generate the portable import script."
+            )
+
+        root = Path(plan.root)
+        uproject_abs = (root / plan.uproject).resolve()
+        cmd = [
+            editor_bin,
+            str(uproject_abs),
+            f"-ExecutePythonScript={script_path.resolve()}",
+            "-unattended",
+            "-nop4",
+            "-nosplash",
+            "-nullrhi",
+        ]
+        print(f"[ueforge] Running UE5 import: {' '.join(cmd)}")
+        rc = self._executor.run(cmd, cwd=root)
+        if rc != 0:
+            raise RuntimeError(f"UnrealEditor-Cmd failed with exit code {rc}")
+
+        state = self._state.load(root)
+        for t in plan.targets:
+            if t.exports_found:
+                mark_target_synced(state, t, stage="ue5_import")
+        self._state.save(root, state)
         return script_path
-
-    if not plan.uproject:
-        raise RuntimeError("Manifest [project].uproject is empty; cannot launch UnrealEditor-Cmd.")
-
-    editor_bin = unreal_cmd or _find_unreal_editor_cmd()
-    if not editor_bin:
-        raise RuntimeError(
-            "UnrealEditor-Cmd not found. Install UE5, set UE_ROOT / UEFORGE_UNREAL_EDITOR_CMD, "
-            "or run with --emit-only to generate the portable import script."
-        )
-
-    root = Path(plan.root)
-    uproject_abs = (root / plan.uproject).resolve()
-    cmd = [
-        editor_bin,
-        str(uproject_abs),
-        f"-ExecutePythonScript={script_path.resolve()}",
-        "-unattended",
-        "-nop4",
-        "-nosplash",
-        "-nullrhi",
-    ]
-    print(f"[ueforge] Running UE5 import: {' '.join(cmd)}")
-    proc = subprocess.run(cmd, cwd=str(root), check=False)
-    if proc.returncode != 0:
-        raise RuntimeError(f"UnrealEditor-Cmd failed with exit code {proc.returncode}")
-
-    state = load_state(root)
-    for t in plan.targets:
-        if t.exports_found:
-            mark_target_synced(state, t, stage="ue5_import")
-    save_state(root, state)
-    return script_path

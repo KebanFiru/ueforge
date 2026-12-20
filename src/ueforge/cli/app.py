@@ -1,4 +1,4 @@
-"""Command-line interface for ueforge (CMake-like UE5 asset & build pipeline)."""
+"""Argparse command router (thin presentation layer)."""
 
 from __future__ import annotations
 
@@ -9,19 +9,9 @@ from pathlib import Path
 from typing import List, Optional
 
 from ueforge import __version__
-from ueforge.blender_runner import run_blender_build
-from ueforge.cpp_builder import run_cpp_build
-from ueforge.doctor import inspect_toolchain, toolchain_as_dict
-from ueforge.manifest import (
-    find_manifest,
-    load_manifest,
-    resolve_targets,
-    validate_manifest,
-)
-from ueforge.planner import build_plan, save_plan
-from ueforge.test_runner import run_test_hooks
-from ueforge.ue5_generator import run_ue5_sync
-from ueforge.ue5_scaffold import run_ue5_scaffold
+from ueforge.cli.container import ServiceContainer, create_default_container
+from ueforge.manifest.loader import find_manifest
+from ueforge.planning.planner import save_plan
 
 
 INIT_TEMPLATE = '''[project]
@@ -56,16 +46,16 @@ priority = 10
 '''
 
 
-def _load_plan(args: argparse.Namespace, force: bool = False, name_filter: str = ""):
+def _load_manifest_and_plan(container: ServiceContainer, args: argparse.Namespace, force: bool = False, name_filter: str = ""):
     explicit = Path(args.manifest) if getattr(args, "manifest", None) else None
     manifest_path = find_manifest(Path.cwd(), explicit)
-    manifest = load_manifest(manifest_path)
-    targets = resolve_targets(manifest)
-    plan = build_plan(manifest, targets, force=force, name_filter=name_filter)
+    manifest = container.loader.load(manifest_path)
+    targets = container.resolver.resolve(manifest)
+    plan = container.planner.create_plan(manifest, targets, force=force, name_filter=name_filter)
     return manifest, plan
 
 
-def cmd_init(args: argparse.Namespace) -> int:
+def _cmd_init(_container: ServiceContainer, args: argparse.Namespace) -> int:
     target = Path.cwd() / "ueforge.toml"
     if target.exists() and not args.force:
         print(f"[ueforge] {target} already exists (use --force to overwrite).", file=sys.stderr)
@@ -76,10 +66,11 @@ def cmd_init(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_doctor(args: argparse.Namespace) -> int:
-    statuses = inspect_toolchain()
+def _cmd_doctor(container: ServiceContainer, args: argparse.Namespace) -> int:
+    statuses = container.toolchain.inspect_all()
     if args.json:
-        print(json.dumps(toolchain_as_dict(statuses), indent=2))
+        payload = {s.name: {"found": s.found, "path": s.path, "hint": s.hint} for s in statuses}
+        print(json.dumps(payload, indent=2))
         return 0
     print(f"ueforge {__version__} — Toolchain Doctor")
     for s in statuses:
@@ -89,10 +80,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_plan(args: argparse.Namespace) -> int:
-    _, plan = _load_plan(args, force=args.force, name_filter=args.filter or "")
+def _cmd_plan(container: ServiceContainer, args: argparse.Namespace) -> int:
+    _, plan = _load_manifest_and_plan(container, args, force=args.force, name_filter=args.filter or "")
     plan_path = save_plan(Path(plan.root), plan)
-
     if args.json:
         print(plan_path.read_text(encoding="utf-8"))
         return 0
@@ -105,91 +95,38 @@ def cmd_plan(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_test(args: argparse.Namespace) -> int:
+def _cmd_verify(container: ServiceContainer, args: argparse.Namespace) -> int:
     explicit = Path(args.manifest) if getattr(args, "manifest", None) else None
-    manifest_path = find_manifest(Path.cwd(), explicit)
-    manifest = load_manifest(manifest_path)
-    summary = run_test_hooks(manifest, name_filter=args.filter or "", dry_run=args.dry_run)
-    return 1 if summary.failed > 0 else 0
-
-
-def cmd_scaffold_ue5(args: argparse.Namespace) -> int:
-    explicit = Path(args.manifest) if getattr(args, "manifest", None) else None
-    manifest_path = find_manifest(Path.cwd(), explicit)
-    manifest = load_manifest(manifest_path)
-    errors = validate_manifest(manifest)
-    if errors:
-        print("[ueforge] Validation FAILED before scaffolding:", file=sys.stderr)
-        for err in errors:
-            print(f"  - {err}", file=sys.stderr)
-        return 1
-    output = Path(args.output) if args.output else None
-    try:
-        run_ue5_scaffold(
-            manifest,
-            emit_only=args.emit_only,
-            output_path=output,
-            unreal_cmd=args.unreal_cmd,
-        )
-    except RuntimeError as exc:
-        print(f"[ueforge] Error: {exc}", file=sys.stderr)
-        return 2
-    return 0
-
-
-def cmd_build_cpp(args: argparse.Namespace) -> int:
-    explicit = Path(args.manifest) if getattr(args, "manifest", None) else None
-    manifest_path = find_manifest(Path.cwd(), explicit)
-    manifest = load_manifest(manifest_path)
-    try:
-        rc = run_cpp_build(
-            manifest,
-            target_override=args.target,
-            platform_override=args.platform,
-            config_override=args.config,
-            dry_run=args.dry_run,
-            build_tool_override=args.build_tool,
-        )
-    except RuntimeError as exc:
-        print(f"[ueforge] Error: {exc}", file=sys.stderr)
-        return 2
-    return rc
-
-
-def cmd_verify(args: argparse.Namespace) -> int:
-    explicit = Path(args.manifest) if getattr(args, "manifest", None) else None
-    manifest_path = find_manifest(Path.cwd(), explicit)
-    manifest = load_manifest(manifest_path)
-    errors = validate_manifest(manifest)
+    manifest = container.loader.load(find_manifest(Path.cwd(), explicit))
+    errors = container.validator.validate(manifest)
     if errors:
         print("[ueforge] Validation FAILED:", file=sys.stderr)
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
-    targets = resolve_targets(manifest)
+    targets = container.resolver.resolve(manifest)
     print(f"[ueforge] Validation PASSED ({len(targets)} target(s) resolved cleanly).")
     return 0
 
 
-def cmd_build_assets(args: argparse.Namespace) -> int:
-    _, plan = _load_plan(args, force=args.force, name_filter=args.filter or "")
+def _cmd_build_assets(container: ServiceContainer, args: argparse.Namespace) -> int:
+    _, plan = _load_manifest_and_plan(container, args, force=args.force, name_filter=args.filter or "")
     save_plan(Path(plan.root), plan)
     try:
-        res = run_blender_build(plan, dry_run=args.dry_run, blender_bin=args.blender)
+        res = container.blender_builder.build(plan, dry_run=args.dry_run, blender_bin=args.blender)
     except RuntimeError as exc:
         print(f"[ueforge] Error: {exc}", file=sys.stderr)
         return 2
-
-    print(f"[ueforge] Built: {res.built}, Skipped (up-to-date): {res.skipped}, Failed: {len(res.failed or [])}")
+    print(f"[ueforge] Built: {res.built}, Skipped (up-to-date): {res.skipped}, Failed: {len(res.failed)}")
     return 1 if res.failed else 0
 
 
-def cmd_sync_ue5(args: argparse.Namespace) -> int:
-    _, plan = _load_plan(args, force=args.force, name_filter=args.filter or "")
+def _cmd_sync_ue5(container: ServiceContainer, args: argparse.Namespace) -> int:
+    _, plan = _load_manifest_and_plan(container, args, force=args.force, name_filter=args.filter or "")
     save_plan(Path(plan.root), plan)
     output = Path(args.output) if args.output else None
     try:
-        run_ue5_sync(
+        container.ue5_importer.sync(
             plan,
             emit_only=args.emit_only,
             output_path=output,
@@ -202,10 +139,57 @@ def cmd_sync_ue5(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_test(container: ServiceContainer, args: argparse.Namespace) -> int:
+    explicit = Path(args.manifest) if getattr(args, "manifest", None) else None
+    manifest = container.loader.load(find_manifest(Path.cwd(), explicit))
+    summary = container.test_runner.run(manifest, name_filter=args.filter or "", dry_run=args.dry_run)
+    return 1 if summary.failed > 0 else 0
+
+
+def _cmd_scaffold_ue5(container: ServiceContainer, args: argparse.Namespace) -> int:
+    explicit = Path(args.manifest) if getattr(args, "manifest", None) else None
+    manifest = container.loader.load(find_manifest(Path.cwd(), explicit))
+    errors = container.validator.validate(manifest)
+    if errors:
+        print("[ueforge] Validation FAILED before scaffolding:", file=sys.stderr)
+        for err in errors:
+            print(f"  - {err}", file=sys.stderr)
+        return 1
+    output = Path(args.output) if args.output else None
+    try:
+        container.ue5_scaffolder.scaffold(
+            manifest,
+            emit_only=args.emit_only,
+            output_path=output,
+            unreal_cmd=args.unreal_cmd,
+        )
+    except RuntimeError as exc:
+        print(f"[ueforge] Error: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+def _cmd_build_cpp(container: ServiceContainer, args: argparse.Namespace) -> int:
+    explicit = Path(args.manifest) if getattr(args, "manifest", None) else None
+    manifest = container.loader.load(find_manifest(Path.cwd(), explicit))
+    try:
+        return container.cpp_builder.build(
+            manifest,
+            target_override=args.target,
+            platform_override=args.platform,
+            config_override=args.config,
+            dry_run=args.dry_run,
+            build_tool_override=args.build_tool,
+        )
+    except RuntimeError as exc:
+        print(f"[ueforge] Error: {exc}", file=sys.stderr)
+        return 2
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ueforge",
-        description="CMake-like declarative, incremental Blender-to-UE5 asset & build pipeline.",
+        description="CMake-like declarative, incremental Blender-to-UE5 asset, scaffolding & build pipeline.",
     )
     parser.add_argument("--version", action="version", version=f"ueforge {__version__}")
     parser.add_argument("-f", "--manifest", help="Path to ueforge.toml or ueforge.json")
@@ -215,27 +199,27 @@ def build_parser() -> argparse.ArgumentParser:
     p_init = sub.add_parser("init", help="Scaffold a ueforge.toml in the current directory.")
     p_init.add_argument("--name", help="Project name")
     p_init.add_argument("--force", action="store_true", help="Overwrite existing ueforge.toml")
-    p_init.set_defaults(func=cmd_init)
+    p_init.set_defaults(handler=_cmd_init)
 
-    p_doc = sub.add_parser("doctor", help="Inspect available Blender, UE5, and CMake tools.")
+    p_doc = sub.add_parser("doctor", help="Inspect available Blender, UE5, UBT, and CMake tools.")
     p_doc.add_argument("--json", action="store_true", help="Output JSON")
-    p_doc.set_defaults(func=cmd_doctor)
+    p_doc.set_defaults(handler=_cmd_doctor)
 
     p_plan = sub.add_parser("plan", help="Discover dynamic targets and emit .ueforge/plan.json.")
     p_plan.add_argument("--force", action="store_true", help="Mark all targets dirty")
     p_plan.add_argument("--filter", help="Substring filter for target ID or asset name")
     p_plan.add_argument("--json", action="store_true", help="Print plan JSON")
-    p_plan.set_defaults(func=cmd_plan)
+    p_plan.set_defaults(handler=_cmd_plan)
 
-    p_ver = sub.add_parser("verify", help="Validate manifest rules, profiles, and target paths.")
-    p_ver.set_defaults(func=cmd_verify)
+    p_ver = sub.add_parser("verify", help="Validate manifest rules, profiles, scaffolding, and target paths.")
+    p_ver.set_defaults(handler=_cmd_verify)
 
     p_bld = sub.add_parser("build-assets", help="Run Blender headless for dirty targets only.")
     p_bld.add_argument("--dry-run", action="store_true", help="Print Blender commands without executing")
     p_bld.add_argument("--force", action="store_true", help="Rebuild all targets")
     p_bld.add_argument("--filter", help="Substring filter")
     p_bld.add_argument("--blender", help="Explicit Blender executable path")
-    p_bld.set_defaults(func=cmd_build_assets)
+    p_bld.set_defaults(handler=_cmd_build_assets)
 
     p_sync = sub.add_parser("sync-ue5", help="Emit UE5 Python import script and optionally execute headless.")
     p_sync.add_argument("--emit-only", action="store_true", help="Only emit script (no UE5 required)")
@@ -244,18 +228,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_sync.add_argument("--force", action="store_true", help="Mark all targets dirty")
     p_sync.add_argument("--filter", help="Substring filter")
     p_sync.add_argument("--unreal-cmd", help="Explicit UnrealEditor-Cmd path")
-    p_sync.set_defaults(func=cmd_sync_ue5)
+    p_sync.set_defaults(handler=_cmd_sync_ue5)
 
     p_tst = sub.add_parser("test", help="Run [[tests]] hooks declared in ueforge.toml.")
     p_tst.add_argument("--filter", help="Substring filter for test hook name")
     p_tst.add_argument("--dry-run", action="store_true", help="Print test commands without running")
-    p_tst.set_defaults(func=cmd_test)
+    p_tst.set_defaults(handler=_cmd_test)
 
-    p_scaf = sub.add_parser("scaffold-ue5", help="Generate/run Data-Only Blueprints, Enhanced Input, and Material/HLSL .uasset scaffolding.")
+    p_scaf = sub.add_parser("scaffold-ue5", help="Generate/run Data-Only Blueprints, Enhanced Input, and Material/HLSL scaffolding.")
     p_scaf.add_argument("--emit-only", action="store_true", help="Only emit script (no UE5 required)")
     p_scaf.add_argument("--output", help="Custom output path for generated UE5 scaffold script")
     p_scaf.add_argument("--unreal-cmd", help="Explicit UnrealEditor-Cmd path")
-    p_scaf.set_defaults(func=cmd_scaffold_ue5)
+    p_scaf.set_defaults(handler=_cmd_scaffold_ue5)
 
     p_cpp = sub.add_parser("build-cpp", help="Compile UE5 C++ target via UnrealBuildTool (Build.bat/Build.sh).")
     p_cpp.add_argument("--target", help="Override target name (e.g. MyGameEditor)")
@@ -263,12 +247,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_cpp.add_argument("--config", help="Override configuration (e.g. Development, Shipping)")
     p_cpp.add_argument("--build-tool", help="Explicit Build.bat/Build.sh path")
     p_cpp.add_argument("--dry-run", action="store_true", help="Print Build command without executing")
-    p_cpp.set_defaults(func=cmd_build_cpp)
+    p_cpp.set_defaults(handler=_cmd_build_cpp)
 
     return parser
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: Optional[List[str]] = None, container: Optional[ServiceContainer] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    return args.func(args)
+    services = container or create_default_container()
+    return args.handler(services, args)

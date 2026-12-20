@@ -105,6 +105,20 @@ command = "cmake -S tests -B tests/build && cmake --build tests/build && ctest -
 
 ---
 
+## Architecture (SOLID Layered Design)
+
+```text
+src/ueforge/
+├── domain/          # Pure models & profiles (no IO / subprocess)
+├── core/            # ISP Protocols & OCP/LSP SourceHandlerRegistry
+├── manifest/        # Loader (Toml/Json parsers), TargetResolver, ManifestValidator
+├── planning/        # SHA-256 hasher, JsonFileStateStore, IncrementalPlanner
+├── infrastructure/  # SubprocessExecutor & SystemToolchainLocator (single source of truth)
+├── runners/         # BlenderAssetBuilder, CppBuildService, TestRunnerService,
+│                    # UE5ImportService, UE5ScaffoldService
+└── cli/             # ServiceContainer (Composition Root) & thin argparse router
+```
+
 ## Running Tests & CI
 
 ```bash

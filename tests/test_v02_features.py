@@ -6,11 +6,8 @@ import types
 import unittest
 from pathlib import Path
 
-from ueforge.blender_runner import build_blender_command, run_blender_build
-from ueforge.cli import main
+from ueforge.cli import create_default_container, main
 from ueforge.manifest import load_manifest, resolve_targets, validate_manifest
-from ueforge.planner import build_plan
-from ueforge.test_runner import run_test_hooks
 
 
 class TestV02Features(unittest.TestCase):
@@ -46,27 +43,27 @@ profile = "static_mesh"
                 encoding="utf-8",
             )
 
+            container = create_default_container()
             m = load_manifest(manifest_file)
             self.assertEqual(validate_manifest(m), [])
             targets = resolve_targets(m)
             self.assertEqual(len(targets), 2)
 
-            plan = build_plan(m, targets)
+            plan = container.planner.create_plan(m, targets)
             by_name = {t.asset_name: t for t in plan.targets}
 
             self.assertEqual(by_name["wooden_barrel"].source_kind, "blend_file")
             self.assertEqual(by_name["wooden_barrel"].ue5_dest, "/Game/Assets/Props/WoodenBarrel")
-            blend_cmd = build_blender_command("blender", by_name["wooden_barrel"])
+            blend_cmd = container.blender_builder.build_command("blender", by_name["wooden_barrel"])
             self.assertIsNotNone(blend_cmd)
             self.assertIn("_blend_export_helper.py", " ".join(blend_cmd))
             self.assertIn("wooden_barrel.fbx", " ".join(blend_cmd))
 
             self.assertEqual(by_name["anchor_prop"].source_kind, "raw_fbx")
             self.assertEqual(len(by_name["anchor_prop"].exports_found), 1)
-            self.assertIsNone(build_blender_command("blender", by_name["anchor_prop"]))
+            self.assertIsNone(container.blender_builder.build_command("blender", by_name["anchor_prop"]))
 
-            # Dry-run builds ONLY the .blend file and skips the raw .fbx
-            res = run_blender_build(plan, dry_run=True)
+            res = container.blender_builder.build(plan, dry_run=True)
             self.assertEqual(res.built, 1)
             self.assertEqual(res.skipped, 1)
 
@@ -114,7 +111,10 @@ ue5_dest = "/Game/A"
                     fbx=lambda **kw: calls.append(kw)
                 )
             )
-            helper_path = Path(__file__).resolve().parents[1] / "src/ueforge/_blend_export_helper.py"
+            helper_path = (
+                Path(__file__).resolve().parents[1]
+                / "src/ueforge/runners/_blend_export_helper.py"
+            )
 
             old_bpy = sys.modules.get("bpy")
             old_argv = sys.argv
@@ -156,12 +156,13 @@ command = "{py} -c \\"import sys; sys.exit(3)\\""
                 encoding="utf-8",
             )
 
+            container = create_default_container()
             m = load_manifest(manifest_file)
-            all_sum = run_test_hooks(m)
+            all_sum = container.test_runner.run(m)
             self.assertEqual(all_sum.passed, 1)
             self.assertEqual(all_sum.failed, 1)
 
-            dry_sum = run_test_hooks(m, dry_run=True)
+            dry_sum = container.test_runner.run(m, dry_run=True)
             self.assertEqual(dry_sum.passed, 2)
             self.assertEqual(dry_sum.failed, 0)
 

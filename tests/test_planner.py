@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from ueforge.manifest import load_manifest, resolve_targets
-from ueforge.planner import build_plan, load_state, mark_target_synced, save_state
+from ueforge.planning import IncrementalPlanner, JsonFileStateStore, mark_target_synced
 
 
 class TestPlanner(unittest.TestCase):
@@ -39,29 +39,27 @@ profile = "static_mesh"
 
             m = load_manifest(manifest_file)
             targets = resolve_targets(m)
+            store = JsonFileStateStore()
+            planner = IncrementalPlanner(state_store=store)
 
-            # First run -> DIRTY (never_built)
-            p1 = build_plan(m, targets)
+            p1 = planner.create_plan(m, targets)
             self.assertEqual(p1.dirty_targets, 1)
             self.assertEqual(p1.targets[0].reason, "never_built")
 
-            # Mark synced -> UP_TO_DATE
-            state = load_state(root)
+            state = store.load(root)
             mark_target_synced(state, p1.targets[0], "ue5_import")
-            save_state(root, state)
+            store.save(root, state)
 
-            p2 = build_plan(m, targets)
+            p2 = planner.create_plan(m, targets)
             self.assertEqual(p2.dirty_targets, 0)
             self.assertEqual(p2.up_to_date_targets, 1)
 
-            # Changing shared dependency marks target DIRTY again!
             shared.write_text("v2", encoding="utf-8")
-            p3 = build_plan(m, targets)
+            p3 = planner.create_plan(m, targets)
             self.assertEqual(p3.dirty_targets, 1)
             self.assertEqual(p3.targets[0].reason, "inputs_changed")
 
-            # Forced rebuild always marks DIRTY
-            p4 = build_plan(m, targets, force=True)
+            p4 = planner.create_plan(m, targets, force=True)
             self.assertEqual(p4.targets[0].reason, "forced")
 
 
