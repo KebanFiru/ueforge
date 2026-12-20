@@ -1,167 +1,117 @@
 # ueforge
 
-**CMake-like declarative, incremental Blender → Unreal Engine 5 asset & build pipeline.**
+**CMake-like declarative, incremental Blender → Unreal Engine 5 asset, scaffolding & build pipeline.**
 
-Zero external dependencies — pure Python 3.11+ standard library. Designed for **split environments**: author code, scripts, `.blend` files, and specs on **Linux/macOS/CI** without UE5 or Blender installed, and build/import incrementally on **Windows (or a UE5 build node)** using a single portable manifest (`ueforge.toml`).
+Zero external dependencies — pure Python 3.11+ standard library. Designed for **split environments**: author code, scripts, `.blend` files, and declarative `.uasset` specs on **Linux/macOS/CI** without UE5 or Blender installed, and build/import/scaffold on **Windows (or a UE5 build node)** using a single portable manifest (`ueforge.toml`).
+
+> **Status & Honest Scope (`v0.3.0a0`):**
+> - Asset discovery, SHA-256 incremental caching, `.blend` / `bpy` / `.fbx` workflows, and `ueforge test` are verified via cross-platform unit tests & CI.
+> - **`scaffold-ue5`** (Data-Only Blueprints, Enhanced Input, MPC/MI/HLSL Materials) and **`build-cpp`** are **alpha / mock-verified** — live Windows `UnrealEditor-Cmd.exe` verification on UE 5.4/5.5 is in progress.
+> - **Intentionally out of scope:** Blueprint **Event Graph node wiring** and **AnimBP state machines** (UE5 Python does not reliably support graph wiring; keep gameplay logic in C++ and Blueprints as data-only shells).
 
 ---
 
-## Why ueforge?
+## Features
 
-- **Supports real artist & procedural workflows:**
-  - `blend_glob` — Artist-authored `.blend` files exported headlessly using ueforge's built-in exporter (`_blend_export_helper.py`).
+- **Three asset workflows (`[[rules]]`):**
+  - `blend_glob` — Artist-authored `.blend` files exported headlessly via built-in `_blend_export_helper.py`.
   - `script_glob` — Procedural Blender Python (`bpy`) generator scripts (`generate_*.py`).
-  - `fbx_glob` — Raw `.fbx` files imported incrementally into UE5 without launching Blender.
-- **Dynamic discovery (no hardcoded asset lists):** Drop a new asset folder or `.blend` file into your repo and `ueforge` discovers it automatically.
-- **Incremental SHA-256 caching (`.ueforge/state.json`):** Tracks each target's source file, `shared_deps`, profile settings, and exported `.fbx` files. Only `DIRTY` targets are rebuilt or re-imported.
-- **Built-in test runner (`ueforge test`):** Executes declarative `[[tests]]` hooks (e.g. CMake + CTest C++ core tests) with filtering and dry-run support.
-- **Split-environment friendly:**
-  - On **Linux / CI** (no UE5): `ueforge doctor`, `ueforge plan`, `ueforge verify`, `ueforge test`, `ueforge sync-ue5 --emit-only`.
-  - On **Windows / UE5 Editor**: `ueforge build-assets`, `ueforge sync-ue5` (or run `.ueforge/generated_ue5_import.py` directly inside UE5 Editor).
+  - `fbx_glob` — Raw `.fbx` files imported incrementally without launching Blender.
+- **Declarative UE5 `.uasset` scaffolding (`ueforge scaffold-ue5`):**
+  - `[[materials]]` — Material Parameter Collections (`mpc`), Custom HLSL Materials (`custom_hlsl`), and Material Instances (`material_instance`).
+  - `[[enhanced_input]]` — `InputAction` (`Boolean`, `Axis1D`, `Axis2D`, `Axis3D`) + `InputMappingContext` key bindings.
+  - `[[blueprints]]` — Data-Only Blueprints from C++ parent classes with CDO property defaults (automatically loads `/Game/...` asset references).
+- **C++ compilation wrapper (`ueforge build-cpp`):** Cross-platform `UnrealBuildTool` (`Build.bat` / `Build.sh`) launcher driven by `[cpp_build]`.
+- **Incremental SHA-256 caching (`.ueforge/state.json`):** Rebuilds only `DIRTY` targets when source files, `shared_deps`, profiles, or exports change.
+- **Declarative test runner (`ueforge test`):** Runs `[[tests]]` hooks (e.g. CMake + CTest C++ core tests) with `--filter` and `--dry-run`.
 
 ---
 
 ## Quick Start
 
 ```bash
-# Install editable (or run via PYTHONPATH=src python3 -m ueforge)
 pip install -e .
 
-# 1. Inspect available tools (blender, UnrealEditor-Cmd, cmake, ctest)
-ueforge doctor
+ueforge doctor                     # Inspect python, git, blender, UnrealEditor-Cmd, UBT, cmake, ctest
+ueforge init                       # Scaffold a starter ueforge.toml
+ueforge verify                     # Validate rules, profiles, materials, inputs, and blueprints
+ueforge plan                       # Compute incremental SHA-256 plan (.ueforge/plan.json)
+ueforge test                       # Run [[tests]] hooks (e.g. CMake/CTest)
 
-# 2. Scaffold a new ueforge.toml in any project
-ueforge init
+ueforge build-assets --dry-run     # Preview dirty Blender builds
+ueforge build-assets               # Export dirty .blend / bpy assets to FBX
+ueforge build-cpp --dry-run        # Preview UnrealBuildTool command
+ueforge build-cpp                  # Compile UE5 C++ target
 
-# 3. Dynamically discover targets and compute incremental plan (.ueforge/plan.json)
-ueforge plan
+ueforge sync-ue5 --emit-only       # Emit portable FBX import script (no UE5 required)
+ueforge sync-ue5                   # Import assets headlessly via UnrealEditor-Cmd
 
-# 4. Validate manifest rules, profiles, and target paths
-ueforge verify
-
-# 5. Run declared [[tests]] hooks (e.g. CMake/CTest)
-ueforge test
-
-# 6. Build dirty Blender assets (.blend or .py scripts; raw .fbx skipped automatically)
-ueforge build-assets --dry-run
-ueforge build-assets
-
-# 7. Emit portable UE5 Python import script (works without UE5 installed)
-ueforge sync-ue5 --emit-only
-
-# 8. Import targets into UE5 (headless UnrealEditor-Cmd)
-ueforge sync-ue5
+ueforge scaffold-ue5 --emit-only   # Emit portable Data-Only BP / Input / Material script
+ueforge scaffold-ue5               # Create/update .uasset scaffolds headlessly via UnrealEditor-Cmd
 ```
 
 ---
 
-## Manifest Schema (`ueforge.toml` or `ueforge.json`)
-
-Each `[[rules]]` entry specifies **exactly one** source glob: `script_glob`, `blend_glob`, or `fbx_glob`.
+## Manifest Example (`ueforge.toml`)
 
 ```toml
 [project]
-name = "MyPirateGame"
-uproject = "ue5/MyPirateGame.uproject"
-assets_root = "agents/assets"
-shared_deps = [
-    "agents/assets/_blender_utils.py",
-    "agents/assets/_STYLE_GUIDE.md",
-]
+name = "PirateGame"
+uproject = "ue5/PirateGame.uproject"
+shared_deps = ["agents/assets/_blender_utils.py"]
 
-[profiles.static_mesh]
-import_as_skeletal = false
-auto_generate_collision = false
-combine_meshes = false
-import_uniform_scale = 1.0
-import_materials = true
-import_textures = false
+[cpp_build]
+target = "PirateGameEditor"
+platform = "Win64"
+configuration = "Development"
 
-[profiles.skeletal_mesh]
-import_as_skeletal = true
-create_physics_asset = true
-import_animations = false
-import_uniform_scale = 1.0
-import_materials = true
-import_textures = false
-
-# 1. Artist-authored .blend files (uses built-in headless FBX exporter)
 [[rules]]
 name = "props_blend"
 blend_glob = "art/props/*.blend"
 ue5_dest = "/Game/Assets/Props/{asset_name_pascal}"
 profile = "static_mesh"
-priority = 10
 
-# 2. Procedural Blender Python generator scripts
-[[rules]]
-name = "ships"
-script_glob = "agents/assets/ships/*/generate_*.py"
-export_glob = "export/*.fbx"
-ue5_dest = "/Game/Assets/Ships/{asset_name_pascal}"
-profile = "static_mesh"
-priority = 10
+[[materials]]
+name = "MPC_Ocean"
+dest = "/Game/Materials"
+kind = "mpc"
+scalar_params = { ServerOceanTime = 0.0 }
 
-# 3. Raw pre-exported FBX files (no Blender step)
-[[rules]]
-name = "vendor_fbx"
-fbx_glob = "third_party/meshes/*.fbx"
-ue5_dest = "/Game/Assets/Vendor/{asset_name_pascal}"
-profile = "static_mesh"
-priority = 10
+[[materials]]
+name = "MI_Team_Red"
+dest = "/Game/Materials"
+kind = "material_instance"
+parent = "/Game/Materials/M_TeamBase"
+vector_params = { TintColor = [0.78, 0.20, 0.16, 1.0] }
 
-# Higher `priority` rules override earlier matching rules for the same source file.
-[[rules]]
-name = "floating_island_chaos"
-script_glob = "agents/assets/world/floating_destructible_island/generate_*.py"
-export_glob = "export/*.fbx"
-ue5_dest = "/Game/Assets/World/FloatingIsland"
-profile = "chaos_source"
-priority = 50
+[[enhanced_input]]
+context_name = "IMC_Default"
+dest = "/Game/Input"
+actions = [
+    { name = "IA_Move", value_type = "Axis2D", keys = ["W", "S", "A", "D"] },
+    { name = "IA_Jump", value_type = "Boolean", keys = ["SpaceBar"] },
+]
 
-# Declarative test hooks run by `ueforge test`
+[[blueprints]]
+name = "BP_Brigantine"
+dest = "/Game/Blueprints"
+parent_class = "/Script/PirateGame.ShipPawn"
+properties = { TeamId = 0 }
+
 [[tests]]
 name = "core_cpp"
 command = "cmake -S tests -B tests/build && cmake --build tests/build && ctest --test-dir tests/build --output-on-failure"
-cwd = "."
-```
-
-### Supported Template Variables in `ue5_dest`
-- `{asset_name}` — parent folder name for `script_glob`, file stem for `blend_glob` / `fbx_glob`
-- `{asset_name_pascal}` — PascalCase version of `{asset_name}` (e.g. `CannonStandard`)
-- `{category}` — rule name (e.g. `ships`)
-- `{source_stem}` (alias: `{script_stem}`) — source file stem without extension
-
----
-
-## Architecture
-
-```text
-ueforge.toml ──► manifest.py ──► Dynamic Glob Discovery (.py / .blend / .fbx)
-                                        │
-                        ┌───────────────┼───────────────┐
-                        ▼               ▼               ▼
-                  planner.py     test_runner.py     doctor.py
-            (SHA-256 state.json) (`ueforge test`) (toolchain check)
-                        │
-          ┌─────────────┴─────────────┐
-          ▼                           ▼
-  blender_runner.py            ue5_generator.py
-(.py or .blend -> .fbx)  (.ueforge/generated_ue5_import.py
-                           + optional UnrealEditor-Cmd)
 ```
 
 ---
 
-## Running Tests
+## Running Tests & CI
 
 ```bash
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
 
-CI runs automatically across **Ubuntu & Windows × Python 3.11, 3.12, 3.13** via [.github/workflows/ci.yml](.github/workflows/ci.yml).
-
----
+CI runs across **Ubuntu & Windows × Python 3.11, 3.12, 3.13** via [.github/workflows/ci.yml](.github/workflows/ci.yml).
 
 ## License
 

@@ -10,6 +10,7 @@ from typing import List, Optional
 
 from ueforge import __version__
 from ueforge.blender_runner import run_blender_build
+from ueforge.cpp_builder import run_cpp_build
 from ueforge.doctor import inspect_toolchain, toolchain_as_dict
 from ueforge.manifest import (
     find_manifest,
@@ -20,6 +21,7 @@ from ueforge.manifest import (
 from ueforge.planner import build_plan, save_plan
 from ueforge.test_runner import run_test_hooks
 from ueforge.ue5_generator import run_ue5_sync
+from ueforge.ue5_scaffold import run_ue5_scaffold
 
 
 INIT_TEMPLATE = '''[project]
@@ -109,6 +111,49 @@ def cmd_test(args: argparse.Namespace) -> int:
     manifest = load_manifest(manifest_path)
     summary = run_test_hooks(manifest, name_filter=args.filter or "", dry_run=args.dry_run)
     return 1 if summary.failed > 0 else 0
+
+
+def cmd_scaffold_ue5(args: argparse.Namespace) -> int:
+    explicit = Path(args.manifest) if getattr(args, "manifest", None) else None
+    manifest_path = find_manifest(Path.cwd(), explicit)
+    manifest = load_manifest(manifest_path)
+    errors = validate_manifest(manifest)
+    if errors:
+        print("[ueforge] Validation FAILED before scaffolding:", file=sys.stderr)
+        for err in errors:
+            print(f"  - {err}", file=sys.stderr)
+        return 1
+    output = Path(args.output) if args.output else None
+    try:
+        run_ue5_scaffold(
+            manifest,
+            emit_only=args.emit_only,
+            output_path=output,
+            unreal_cmd=args.unreal_cmd,
+        )
+    except RuntimeError as exc:
+        print(f"[ueforge] Error: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+def cmd_build_cpp(args: argparse.Namespace) -> int:
+    explicit = Path(args.manifest) if getattr(args, "manifest", None) else None
+    manifest_path = find_manifest(Path.cwd(), explicit)
+    manifest = load_manifest(manifest_path)
+    try:
+        rc = run_cpp_build(
+            manifest,
+            target_override=args.target,
+            platform_override=args.platform,
+            config_override=args.config,
+            dry_run=args.dry_run,
+            build_tool_override=args.build_tool,
+        )
+    except RuntimeError as exc:
+        print(f"[ueforge] Error: {exc}", file=sys.stderr)
+        return 2
+    return rc
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
@@ -205,6 +250,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_tst.add_argument("--filter", help="Substring filter for test hook name")
     p_tst.add_argument("--dry-run", action="store_true", help="Print test commands without running")
     p_tst.set_defaults(func=cmd_test)
+
+    p_scaf = sub.add_parser("scaffold-ue5", help="Generate/run Data-Only Blueprints, Enhanced Input, and Material/HLSL .uasset scaffolding.")
+    p_scaf.add_argument("--emit-only", action="store_true", help="Only emit script (no UE5 required)")
+    p_scaf.add_argument("--output", help="Custom output path for generated UE5 scaffold script")
+    p_scaf.add_argument("--unreal-cmd", help="Explicit UnrealEditor-Cmd path")
+    p_scaf.set_defaults(func=cmd_scaffold_ue5)
+
+    p_cpp = sub.add_parser("build-cpp", help="Compile UE5 C++ target via UnrealBuildTool (Build.bat/Build.sh).")
+    p_cpp.add_argument("--target", help="Override target name (e.g. MyGameEditor)")
+    p_cpp.add_argument("--platform", help="Override platform (e.g. Win64, Linux)")
+    p_cpp.add_argument("--config", help="Override configuration (e.g. Development, Shipping)")
+    p_cpp.add_argument("--build-tool", help="Explicit Build.bat/Build.sh path")
+    p_cpp.add_argument("--dry-run", action="store_true", help="Print Build command without executing")
+    p_cpp.set_defaults(func=cmd_build_cpp)
 
     return parser
 

@@ -66,9 +66,34 @@ def _find_blender() -> Optional[str]:
     return None
 
 
+def _find_ubt() -> Optional[str]:
+    env_override = os.environ.get("UEFORGE_BUILD_TOOL")
+    if env_override and Path(env_override).exists():
+        return env_override
+    ue_root = os.environ.get("UE_ROOT")
+    if ue_root:
+        for rel in (
+            "Engine/Build/BatchFiles/Build.bat",
+            "Engine/Build/BatchFiles/Linux/Build.sh",
+            "Engine/Build/BatchFiles/Mac/Build.sh",
+        ):
+            cand = Path(ue_root) / rel
+            if cand.exists():
+                return str(cand)
+    if platform.system() == "Windows":
+        epic_dir = Path("C:/Program Files/Epic Games")
+        if epic_dir.exists():
+            for child in sorted(epic_dir.glob("UE_5*"), reverse=True):
+                cand = child / "Engine/Build/BatchFiles/Build.bat"
+                if cand.exists():
+                    return str(cand)
+    return shutil.which("Build.bat") or shutil.which("Build.sh")
+
+
 def inspect_toolchain() -> List[ToolStatus]:
     blender = _find_blender()
     unreal_cmd = _find_unreal_editor_cmd()
+    ubt = _find_ubt()
     cmake = shutil.which("cmake")
     ctest = shutil.which("ctest")
     git = shutil.which("git")
@@ -95,7 +120,13 @@ def inspect_toolchain() -> List[ToolStatus]:
             name="UnrealEditor-Cmd",
             found=unreal_cmd is not None,
             path=unreal_cmd,
-            hint="Install UE5 or set UE_ROOT / UEFORGE_UNREAL_EDITOR_CMD to enable headless `ueforge sync-ue5`.",
+            hint="Install UE5 or set UE_ROOT / UEFORGE_UNREAL_EDITOR_CMD to enable headless `sync-ue5` / `scaffold-ue5`.",
+        ),
+        ToolStatus(
+            name="UnrealBuildTool",
+            found=ubt is not None,
+            path=ubt,
+            hint="Install UE5 or set UE_ROOT / UEFORGE_BUILD_TOOL to enable `ueforge build-cpp`.",
         ),
         ToolStatus(
             name="cmake",
