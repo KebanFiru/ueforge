@@ -74,11 +74,45 @@ import unreal
 IMPORT_ITEMS = json.loads(r"""{payload_json}""")
 
 
+def _is_anim_only(profile: dict) -> bool:
+    return (not bool(profile.get("import_mesh", True))) and bool(profile.get("import_animations", False))
+
+
 def _build_fbx_options(profile: dict) -> "unreal.FbxImportUI":
     opts = unreal.FbxImportUI()
+    is_anim_only = _is_anim_only(profile)
     is_skeletal = bool(profile.get("import_as_skeletal", False))
 
-    opts.import_mesh = True
+    if is_anim_only:
+        opts.import_mesh = False
+        opts.import_as_skeletal = False
+        opts.import_materials = False
+        opts.import_textures = False
+        opts.import_animations = True
+        opts.create_physics_asset = False
+        opts.mesh_type_to_import = unreal.FBXImportType.FBXIT_ANIMATION
+        skel_path = str(profile.get("skeleton_path", ""))
+        if not skel_path:
+            raise RuntimeError("[ueforge] Animation profile missing 'skeleton_path'.")
+        skel = unreal.EditorAssetLibrary.load_asset(skel_path)
+        if skel is None:
+            raise RuntimeError(f"[ueforge] Target skeleton asset not found: {{skel_path}}")
+        opts.skeleton = skel
+        anim_data = getattr(opts, "anim_sequence_import_data", None)
+        if anim_data is not None:
+            anim_data.import_uniform_scale = float(profile.get("import_uniform_scale", 1.0))
+            if hasattr(anim_data, "custom_sample_rate"):
+                anim_data.custom_sample_rate = int(profile.get("sample_rate", 30))
+            if hasattr(anim_data, "remove_redundant_keys"):
+                anim_data.remove_redundant_keys = bool(profile.get("remove_redundant_keys", True))
+            if hasattr(anim_data, "import_custom_attribute"):
+                anim_data.import_custom_attribute = bool(profile.get("import_custom_attribute", True))
+            length_enum = getattr(unreal, "FBXAnimationLengthImportType", None)
+            if length_enum is not None and hasattr(anim_data, "animation_length"):
+                anim_data.animation_length = getattr(length_enum, "FBXALIT_EXPORTED_TIME", 0)
+        return opts
+
+    opts.import_mesh = bool(profile.get("import_mesh", True))
     opts.import_as_skeletal = is_skeletal
     opts.import_materials = bool(profile.get("import_materials", True))
     opts.import_textures = bool(profile.get("import_textures", False))
@@ -114,9 +148,8 @@ def _import_via_interchange(asset_path: Path, ue5_dest: str) -> bool:
 
 def import_all_assets(skip_missing: bool = False) -> int:
     asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
-    tasks = []
-    imported_count = 0
-    dest_dirs = set()
+    mesh_items = []
+    anim_items = []
 
     for item in IMPORT_ITEMS:
         asset_path = Path(item["fbx_path"])
@@ -127,11 +160,23 @@ def import_all_assets(skip_missing: bool = False) -> int:
                 continue
             raise FileNotFoundError(msg)
 
+        if (not _is_gltf(asset_path)) and _is_anim_only(item["profile"]):
+            anim_items.append((item, asset_path))
+        else:
+            mesh_items.append((item, asset_path))
+
+    imported_count = 0
+    all_dest_dirs = set()
+
+    # Pass 1: import static meshes, skeletal meshes, and glTF assets first so skeletons exist on disk.
+    mesh_tasks = []
+    mesh_dest_dirs = set()
+    for item, asset_path in mesh_items:
         if _is_gltf(asset_path):
             if hasattr(unreal, "InterchangeManager"):
                 if _import_via_interchange(asset_path, item["ue5_dest"]):
                     imported_count += 1
-                    dest_dirs.add(item["ue5_dest"])
+                    mesh_dest_dirs.add(item["ue5_dest"])
                 else:
                     unreal.log_warning(f"[ueforge] Interchange import failed for {{item['target_id']}}: {{asset_path}}")
                 continue
@@ -142,8 +187,8 @@ def import_all_assets(skip_missing: bool = False) -> int:
             task.replace_existing = True
             task.save = True
             task.options = None
-            tasks.append(task)
-            dest_dirs.add(item["ue5_dest"])
+            mesh_tasks.append(task)
+            mesh_dest_dirs.add(item["ue5_dest"])
             continue
 
         task = unreal.AssetImportTask()
@@ -153,21 +198,44 @@ def import_all_assets(skip_missing: bool = False) -> int:
         task.replace_existing = True
         task.save = True
         task.options = _build_fbx_options(item["profile"])
-        tasks.append(task)
-        dest_dirs.add(item["ue5_dest"])
+        mesh_tasks.append(task)
+        mesh_dest_dirs.add(item["ue5_dest"])
 
-    if tasks:
-        asset_tools.import_asset_tasks(tasks)
-        imported_count += len(tasks)
+    if mesh_tasks:
+        asset_tools.import_asset_tasks(mesh_tasks)
+        imported_count += len(mesh_tasks)
+
+    for dest in sorted(mesh_dest_dirs):
+        unreal.EditorAssetLibrary.save_directory(dest, only_if_is_dirty=False, recursive=True)
+    all_dest_dirs.update(mesh_dest_dirs)
+
+    # Pass 2: import animation-only FBX clips bound to their target skeletons.
+    anim_tasks = []
+    anim_dest_dirs = set()
+    for item, asset_path in anim_items:
+        task = unreal.AssetImportTask()
+        task.filename = str(asset_path)
+        task.destination_path = item["ue5_dest"]
+        task.automated = True
+        task.replace_existing = True
+        task.save = True
+        task.options = _build_fbx_options(item["profile"])
+        anim_tasks.append(task)
+        anim_dest_dirs.add(item["ue5_dest"])
+
+    if anim_tasks:
+        asset_tools.import_asset_tasks(anim_tasks)
+        imported_count += len(anim_tasks)
+
+    for dest in sorted(anim_dest_dirs):
+        unreal.EditorAssetLibrary.save_directory(dest, only_if_is_dirty=False, recursive=True)
+    all_dest_dirs.update(anim_dest_dirs)
 
     if imported_count == 0:
         unreal.log_warning("[ueforge] No import tasks queued.")
         return 0
 
-    for dest in sorted(dest_dirs):
-        unreal.EditorAssetLibrary.save_directory(dest, only_if_is_dirty=False, recursive=True)
-
-    unreal.log(f"[ueforge] Successfully imported {{imported_count}} asset file(s) across {{len(dest_dirs)}} folder(s).")
+    unreal.log(f"[ueforge] Successfully imported {{imported_count}} asset file(s) across {{len(all_dest_dirs)}} folder(s).")
     return imported_count
 
 

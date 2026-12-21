@@ -73,6 +73,38 @@ class MaterialSpec:
 
 
 @dataclass(frozen=True)
+class AnimLayerSpec:
+    name: str
+    slot_name: str
+    branch_bone: str = "spine_01"
+    blend_depth: int = 0
+    mesh_space_rotation_blend: bool = True
+
+
+@dataclass(frozen=True)
+class AnimMontageSpec:
+    name: str
+    dest: str
+    skeleton: str
+    sequence: str
+    slot_name: str = "DefaultSlot"
+    blend_in: float = 0.15
+    blend_out: float = 0.2
+    loop: bool = False
+
+
+@dataclass(frozen=True)
+class AnimBlueprintSpec:
+    name: str
+    dest: str
+    parent_class: str
+    skeleton: str
+    default_slot: str = "DefaultSlot"
+    layers: tuple[AnimLayerSpec, ...] = ()
+    properties: Dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class ResolvedTarget:
     target_id: str
     asset_name: str
@@ -104,6 +136,8 @@ class Manifest:
     blueprints: List[BlueprintSpec] = field(default_factory=list)
     enhanced_input: List[EnhancedInputSpec] = field(default_factory=list)
     materials: List[MaterialSpec] = field(default_factory=list)
+    anim_montages: List[AnimMontageSpec] = field(default_factory=list)
+    anim_blueprints: List[AnimBlueprintSpec] = field(default_factory=list)
 
 
 @dataclass

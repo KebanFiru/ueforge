@@ -63,11 +63,49 @@ def _serialize_scaffolding(manifest: Manifest) -> Dict[str, Any]:
         for ei in manifest.enhanced_input
     ]
 
+    anim_montages_payload = [
+        {
+            "name": am.name,
+            "dest": am.dest,
+            "skeleton": am.skeleton,
+            "sequence": am.sequence,
+            "slot_name": am.slot_name,
+            "blend_in": am.blend_in,
+            "blend_out": am.blend_out,
+            "loop": am.loop,
+        }
+        for am in manifest.anim_montages
+    ]
+
+    anim_bps_payload = [
+        {
+            "name": abp.name,
+            "dest": abp.dest,
+            "parent_class": abp.parent_class,
+            "skeleton": abp.skeleton,
+            "default_slot": abp.default_slot,
+            "layers": [
+                {
+                    "name": layer.name,
+                    "slot_name": layer.slot_name,
+                    "branch_bone": layer.branch_bone,
+                    "blend_depth": layer.blend_depth,
+                    "mesh_space_rotation_blend": layer.mesh_space_rotation_blend,
+                }
+                for layer in abp.layers
+            ],
+            "properties": abp.properties,
+        }
+        for abp in manifest.anim_blueprints
+    ]
+
     return {
         "project_name": manifest.project_name,
         "materials": materials_payload,
         "enhanced_input": input_payload,
         "blueprints": blueprints_payload,
+        "anim_montages": anim_montages_payload,
+        "anim_blueprints": anim_bps_payload,
     }
 
 
@@ -249,9 +287,107 @@ def _create_data_only_blueprint(spec: dict, saved_dirs: set) -> None:
     saved_dirs.add(spec["dest"])
 
 
+def _register_skeleton_slot(skeleton, slot_name: str) -> None:
+    if not slot_name or skeleton is None:
+        return
+    if hasattr(unreal, "AnimationLibrary") and hasattr(unreal.AnimationLibrary, "add_slot_to_skeleton"):
+        try:
+            unreal.AnimationLibrary.add_slot_to_skeleton(skeleton, slot_name)
+        except Exception:
+            pass
+    elif hasattr(skeleton, "add_slot_group_name"):
+        try:
+            skeleton.add_slot_group_name(slot_name)
+        except Exception:
+            pass
+
+
+def _create_anim_montage(spec: dict, saved_dirs: set) -> None:
+    skel = unreal.EditorAssetLibrary.load_asset(spec["skeleton"])
+    if skel is None:
+        raise RuntimeError(f"[ueforge] AnimMontage skeleton not found: {{spec['skeleton']}}")
+    seq = unreal.EditorAssetLibrary.load_asset(spec["sequence"])
+    if seq is None:
+        raise RuntimeError(f"[ueforge] AnimMontage sequence not found: {{spec['sequence']}}")
+
+    _register_skeleton_slot(skel, spec.get("slot_name", "DefaultSlot"))
+
+    factory = unreal.AnimMontageFactory()
+    if hasattr(factory, "set_editor_property"):
+        factory.set_editor_property("target_skeleton", skel)
+        try:
+            factory.set_editor_property("source_animation", seq)
+        except Exception:
+            pass
+
+    montage = _get_or_create_asset(spec["name"], spec["dest"], unreal.AnimMontage, factory)
+    if montage is not None:
+        for prop_name, prop_val in (
+            ("blend_in", float(spec.get("blend_in", 0.15))),
+            ("blend_out", float(spec.get("blend_out", 0.2))),
+        ):
+            try:
+                montage.set_editor_property(prop_name, prop_val)
+            except Exception:
+                pass
+        if hasattr(montage, "set_slot_name"):
+            try:
+                montage.set_slot_name(spec.get("slot_name", "DefaultSlot"))
+            except Exception:
+                pass
+    saved_dirs.add(spec["dest"])
+
+
+def _create_anim_blueprint(spec: dict, saved_dirs: set) -> None:
+    parent_cls = unreal.load_class(None, spec["parent_class"])
+    if parent_cls is None:
+        raise RuntimeError(f"[ueforge] Could not load AnimBlueprint parent_class: {{spec['parent_class']}}")
+    skel = unreal.EditorAssetLibrary.load_asset(spec["skeleton"])
+    if skel is None:
+        raise RuntimeError(f"[ueforge] AnimBlueprint skeleton not found: {{spec['skeleton']}}")
+
+    _register_skeleton_slot(skel, spec.get("default_slot", "DefaultSlot"))
+    for layer in spec.get("layers", []):
+        _register_skeleton_slot(skel, layer.get("slot_name", ""))
+
+    factory = unreal.AnimBlueprintFactory()
+    if hasattr(factory, "set_editor_property"):
+        factory.set_editor_property("parent_class", parent_cls)
+        factory.set_editor_property("target_skeleton", skel)
+
+    abp = _get_or_create_asset(spec["name"], spec["dest"], unreal.AnimBlueprint, factory)
+    generated_cls = abp.generated_class() if hasattr(abp, "generated_class") else None
+    cdo = unreal.get_default_object(generated_cls) if generated_cls is not None else None
+    if cdo is not None:
+        for prop_name, prop_val in spec.get("properties", {{}}).items():
+            if isinstance(prop_val, str) and prop_val.startswith("/Game/"):
+                loaded = unreal.EditorAssetLibrary.load_asset(prop_val)
+                if loaded is not None:
+                    prop_val = loaded
+            cdo.set_editor_property(prop_name, prop_val)
+        if spec.get("layers"):
+            try:
+                cdo.set_editor_property("AnimationLayerConfigs", spec["layers"])
+            except Exception:
+                pass
+
+    if hasattr(unreal, "KismetEditorUtilities") and hasattr(unreal.KismetEditorUtilities, "compile_blueprint"):
+        unreal.KismetEditorUtilities.compile_blueprint(abp)
+    elif hasattr(unreal, "BlueprintEditorLibrary") and hasattr(unreal.BlueprintEditorLibrary, "compile_blueprint"):
+        unreal.BlueprintEditorLibrary.compile_blueprint(abp)
+
+    saved_dirs.add(spec["dest"])
+
+
 def scaffold_all() -> dict:
     saved_dirs = set()
-    counts = {{"materials": 0, "enhanced_input": 0, "blueprints": 0}}
+    counts = {{
+        "materials": 0,
+        "enhanced_input": 0,
+        "blueprints": 0,
+        "anim_montages": 0,
+        "anim_blueprints": 0,
+    }}
 
     for mat_spec in SPEC.get("materials", []):
         kind = mat_spec["kind"]
@@ -270,6 +406,14 @@ def scaffold_all() -> dict:
     for bp_spec in SPEC.get("blueprints", []):
         _create_data_only_blueprint(bp_spec, saved_dirs)
         counts["blueprints"] += 1
+
+    for am_spec in SPEC.get("anim_montages", []):
+        _create_anim_montage(am_spec, saved_dirs)
+        counts["anim_montages"] += 1
+
+    for abp_spec in SPEC.get("anim_blueprints", []):
+        _create_anim_blueprint(abp_spec, saved_dirs)
+        counts["anim_blueprints"] += 1
 
     for d in sorted(saved_dirs):
         unreal.EditorAssetLibrary.save_directory(d, only_if_is_dirty=False, recursive=True)

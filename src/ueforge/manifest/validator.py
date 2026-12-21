@@ -28,13 +28,29 @@ class ManifestValidator:
             errors.append(str(exc))
             return errors
 
-        has_scaffolding = bool(manifest.blueprints or manifest.enhanced_input or manifest.materials)
+        has_scaffolding = bool(
+            manifest.blueprints
+            or manifest.enhanced_input
+            or manifest.materials
+            or manifest.anim_montages
+            or manifest.anim_blueprints
+        )
         if not targets and not has_scaffolding:
             errors.append("No asset targets or UE5 scaffolding entries matched manifest.")
 
         for t in targets:
             if not t.ue5_dest.startswith("/Game/"):
                 errors.append(f"Target '{t.target_id}' ue5_dest must start with '/Game/': {t.ue5_dest}")
+            is_anim_only = (not bool(t.profile.get("import_mesh", True))) and bool(
+                t.profile.get("import_animations", False)
+            )
+            if is_anim_only:
+                skel = str(t.profile.get("skeleton_path", ""))
+                if not skel.startswith("/Game/"):
+                    errors.append(
+                        f"Animation target '{t.target_id}' profile '{t.profile_name}' requires "
+                        f"skeleton_path starting with '/Game/' (got: {skel!r})"
+                    )
 
         for bp in manifest.blueprints:
             if not bp.dest.startswith("/Game/"):
@@ -53,5 +69,21 @@ class ManifestValidator:
                 errors.append(f"Material '{mat.name}' hlsl_file does not exist: {mat.hlsl_file}")
             if mat.kind == "custom_hlsl" and not mat.hlsl_code and not mat.hlsl_file:
                 errors.append(f"Custom HLSL material '{mat.name}' requires 'hlsl_code' or 'hlsl_file'.")
+
+        for am in manifest.anim_montages:
+            if not am.dest.startswith("/Game/"):
+                errors.append(f"AnimMontage '{am.name}' dest must start with '/Game/': {am.dest}")
+            if not am.skeleton.startswith("/Game/"):
+                errors.append(f"AnimMontage '{am.name}' skeleton must start with '/Game/': {am.skeleton}")
+            if not am.sequence.startswith("/Game/"):
+                errors.append(f"AnimMontage '{am.name}' sequence must start with '/Game/': {am.sequence}")
+
+        for abp in manifest.anim_blueprints:
+            if not abp.dest.startswith("/Game/"):
+                errors.append(f"AnimBlueprint '{abp.name}' dest must start with '/Game/': {abp.dest}")
+            if not abp.skeleton.startswith("/Game/"):
+                errors.append(f"AnimBlueprint '{abp.name}' skeleton must start with '/Game/': {abp.skeleton}")
+            if not abp.parent_class.strip():
+                errors.append(f"AnimBlueprint '{abp.name}' requires non-empty 'parent_class'.")
 
         return errors

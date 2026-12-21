@@ -10,6 +10,9 @@ from typing import Any, Dict, List, Optional, Sequence
 from ueforge.core.protocols import ManifestParser
 from ueforge.core.sources import SourceHandlerRegistry, create_default_source_registry
 from ueforge.domain.models import (
+    AnimBlueprintSpec,
+    AnimLayerSpec,
+    AnimMontageSpec,
     AssetRule,
     BlueprintSpec,
     CppBuildConfig,
@@ -98,6 +101,8 @@ class ManifestLoader:
         blueprints = self._parse_blueprints(data.get("blueprints", []))
         enhanced_input = self._parse_enhanced_input(data.get("enhanced_input", []))
         materials = self._parse_materials(data.get("materials", []))
+        anim_montages = self._parse_anim_montages(data.get("anim_montages", []))
+        anim_blueprints = self._parse_anim_blueprints(data.get("anim_blueprints", []))
 
         return Manifest(
             root=resolved.parent,
@@ -113,6 +118,8 @@ class ManifestLoader:
             blueprints=blueprints,
             enhanced_input=enhanced_input,
             materials=materials,
+            anim_montages=anim_montages,
+            anim_blueprints=anim_blueprints,
         )
 
     def _parse_profiles(self, raw: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
@@ -267,3 +274,62 @@ class ManifestLoader:
                 )
             )
         return materials
+
+    def _parse_anim_montages(self, raw: Sequence[Any]) -> List[AnimMontageSpec]:
+        montages: List[AnimMontageSpec] = []
+        for idx, entry in enumerate(raw):
+            if not isinstance(entry, dict):
+                raise ValueError(f"anim_montages[{idx}] must be a table/object")
+            for req in ("name", "dest", "skeleton", "sequence"):
+                if req not in entry:
+                    raise ValueError(f"anim_montages[{idx}] missing required key '{req}'")
+            montages.append(
+                AnimMontageSpec(
+                    name=str(entry["name"]),
+                    dest=str(entry["dest"]).rstrip("/"),
+                    skeleton=str(entry["skeleton"]),
+                    sequence=str(entry["sequence"]),
+                    slot_name=str(entry.get("slot_name", "DefaultSlot")),
+                    blend_in=float(entry.get("blend_in", 0.15)),
+                    blend_out=float(entry.get("blend_out", 0.2)),
+                    loop=bool(entry.get("loop", False)),
+                )
+            )
+        return montages
+
+    def _parse_anim_blueprints(self, raw: Sequence[Any]) -> List[AnimBlueprintSpec]:
+        anim_bps: List[AnimBlueprintSpec] = []
+        for idx, entry in enumerate(raw):
+            if not isinstance(entry, dict):
+                raise ValueError(f"anim_blueprints[{idx}] must be a table/object")
+            for req in ("name", "dest", "parent_class", "skeleton"):
+                if req not in entry:
+                    raise ValueError(f"anim_blueprints[{idx}] missing required key '{req}'")
+            layers: List[AnimLayerSpec] = []
+            for l_idx, l_entry in enumerate(entry.get("layers", [])):
+                if not isinstance(l_entry, dict):
+                    raise ValueError(f"anim_blueprints[{idx}].layers[{l_idx}] must be a table/object")
+                for req in ("name", "slot_name"):
+                    if req not in l_entry:
+                        raise ValueError(f"anim_blueprints[{idx}].layers[{l_idx}] missing required key '{req}'")
+                layers.append(
+                    AnimLayerSpec(
+                        name=str(l_entry["name"]),
+                        slot_name=str(l_entry["slot_name"]),
+                        branch_bone=str(l_entry.get("branch_bone", "spine_01")),
+                        blend_depth=int(l_entry.get("blend_depth", 0)),
+                        mesh_space_rotation_blend=bool(l_entry.get("mesh_space_rotation_blend", True)),
+                    )
+                )
+            anim_bps.append(
+                AnimBlueprintSpec(
+                    name=str(entry["name"]),
+                    dest=str(entry["dest"]).rstrip("/"),
+                    parent_class=str(entry["parent_class"]),
+                    skeleton=str(entry["skeleton"]),
+                    default_slot=str(entry.get("default_slot", "DefaultSlot")),
+                    layers=tuple(layers),
+                    properties=dict(entry.get("properties", {})),
+                )
+            )
+        return anim_bps

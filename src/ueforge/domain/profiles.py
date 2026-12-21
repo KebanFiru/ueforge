@@ -11,6 +11,7 @@ VALID_MATERIAL_KINDS = ("mpc", "material_instance", "custom_hlsl")
 
 DEFAULT_PROFILES: Dict[str, Dict[str, Any]] = {
     "static_mesh": {
+        "import_mesh": True,
         "import_as_skeletal": False,
         "auto_generate_collision": False,
         "combine_meshes": False,
@@ -22,6 +23,7 @@ DEFAULT_PROFILES: Dict[str, Dict[str, Any]] = {
         "bake_anim": False,
     },
     "skeletal_mesh": {
+        "import_mesh": True,
         "import_as_skeletal": True,
         "auto_generate_collision": False,
         "combine_meshes": False,
@@ -33,6 +35,7 @@ DEFAULT_PROFILES: Dict[str, Dict[str, Any]] = {
         "bake_anim": False,
     },
     "chaos_source": {
+        "import_mesh": True,
         "import_as_skeletal": False,
         "auto_generate_collision": False,
         "combine_meshes": False,
@@ -43,6 +46,20 @@ DEFAULT_PROFILES: Dict[str, Dict[str, Any]] = {
         "import_animations": False,
         "bake_anim": False,
         "mark_for_chaos_gc": True,
+    },
+    "animation": {
+        "import_mesh": False,
+        "import_as_skeletal": False,
+        "import_animations": True,
+        "skeleton_path": "",
+        "import_uniform_scale": 1.0,
+        "import_materials": False,
+        "import_textures": False,
+        "create_physics_asset": False,
+        "bake_anim": True,
+        "sample_rate": 30,
+        "remove_redundant_keys": True,
+        "import_custom_attribute": True,
     },
 }
 
