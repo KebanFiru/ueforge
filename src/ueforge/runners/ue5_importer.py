@@ -137,6 +137,36 @@ def _is_gltf(path: Path) -> bool:
     return path.suffix.lower() in (".gltf", ".glb")
 
 
+def _is_audio(path: Path, profile: dict) -> bool:
+    return path.suffix.lower() in (".wav", ".ogg", ".flac", ".aiff") or bool(profile.get("import_as_audio", False))
+
+
+def _configure_sound_wave(item: dict, asset_path: Path) -> None:
+    profile = item["profile"]
+    asset_ref = f"{{item['ue5_dest'].rstrip('/')}}/{{asset_path.stem}}"
+    sound = unreal.EditorAssetLibrary.load_asset(asset_ref)
+    if sound is None:
+        return
+    for prop_name, prop_val in (
+        ("looping", bool(profile.get("looping", False))),
+        ("volume", float(profile.get("volume", 1.0))),
+        ("compression_quality", int(profile.get("compression_quality", 40))),
+    ):
+        try:
+            sound.set_editor_property(prop_name, prop_val)
+        except Exception:
+            pass
+    for ref_key in ("attenuation_settings", "sound_class"):
+        ref_path = str(profile.get(ref_key, "")).strip()
+        if ref_path:
+            loaded = unreal.EditorAssetLibrary.load_asset(ref_path)
+            if loaded is not None:
+                try:
+                    sound.set_editor_property(ref_key, loaded)
+                except Exception:
+                    pass
+
+
 def _import_via_interchange(asset_path: Path, ue5_dest: str) -> bool:
     im = unreal.InterchangeManager.get_interchange_manager_scripted()
     source_data = unreal.InterchangeManager.create_source_data(str(asset_path))
@@ -168,10 +198,23 @@ def import_all_assets(skip_missing: bool = False) -> int:
     imported_count = 0
     all_dest_dirs = set()
 
-    # Pass 1: import static meshes, skeletal meshes, and glTF assets first so skeletons exist on disk.
+    # Pass 1: import static meshes, skeletal meshes, audio, and glTF assets first so skeletons exist on disk.
     mesh_tasks = []
+    audio_items = []
     mesh_dest_dirs = set()
     for item, asset_path in mesh_items:
+        if _is_audio(asset_path, item["profile"]):
+            task = unreal.AssetImportTask()
+            task.filename = str(asset_path)
+            task.destination_path = item["ue5_dest"]
+            task.automated = True
+            task.replace_existing = True
+            task.save = True
+            task.options = None
+            mesh_tasks.append(task)
+            audio_items.append((item, asset_path))
+            mesh_dest_dirs.add(item["ue5_dest"])
+            continue
         if _is_gltf(asset_path):
             if hasattr(unreal, "InterchangeManager"):
                 if _import_via_interchange(asset_path, item["ue5_dest"]):
@@ -204,6 +247,9 @@ def import_all_assets(skip_missing: bool = False) -> int:
     if mesh_tasks:
         asset_tools.import_asset_tasks(mesh_tasks)
         imported_count += len(mesh_tasks)
+
+    for item, asset_path in audio_items:
+        _configure_sound_wave(item, asset_path)
 
     for dest in sorted(mesh_dest_dirs):
         unreal.EditorAssetLibrary.save_directory(dest, only_if_is_dirty=False, recursive=True)

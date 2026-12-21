@@ -105,6 +105,26 @@ class RawGltfSourceHandler:
         return None
 
 
+class RawAudioSourceHandler:
+    """Pre-authored or procedural `.wav`/`.ogg`/`.flac`/`.aiff` audio handler."""
+
+    kind = "raw_audio"
+    manifest_key = "audio_glob"
+    uses_shared_deps = False
+
+    def derive_asset_name(self, source_path: Path) -> str:
+        return source_path.stem
+
+    def expected_export_path(self, source_path: Path, asset_name: str) -> Path:
+        return source_path.resolve()
+
+    def discover_exports(self, target: ResolvedTarget) -> List[Path]:
+        return [target.source_path] if target.source_path.is_file() else []
+
+    def build_command(self, tool_bin: str, target: PlannedTarget) -> Optional[List[str]]:
+        return None
+
+
 class SourceHandlerRegistry:
     """Registry mapping source kinds and manifest glob keys to SourceHandler strategies."""
 
@@ -137,5 +157,6 @@ def create_default_source_registry() -> SourceHandlerRegistry:
             BlendFileSourceHandler(),
             RawFbxSourceHandler(),
             RawGltfSourceHandler(),
+            RawAudioSourceHandler(),
         ]
     )

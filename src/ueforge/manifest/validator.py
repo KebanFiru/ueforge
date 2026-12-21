@@ -34,6 +34,8 @@ class ManifestValidator:
             or manifest.materials
             or manifest.anim_montages
             or manifest.anim_blueprints
+            or manifest.sound_attenuations
+            or manifest.data_assets
         )
         if not targets and not has_scaffolding:
             errors.append("No asset targets or UE5 scaffolding entries matched manifest.")
@@ -85,5 +87,19 @@ class ManifestValidator:
                 errors.append(f"AnimBlueprint '{abp.name}' skeleton must start with '/Game/': {abp.skeleton}")
             if not abp.parent_class.strip():
                 errors.append(f"AnimBlueprint '{abp.name}' requires non-empty 'parent_class'.")
+
+        for sa in manifest.sound_attenuations:
+            if not sa.dest.startswith("/Game/"):
+                errors.append(f"SoundAttenuation '{sa.name}' dest must start with '/Game/': {sa.dest}")
+            if sa.inner_radius < 0.0:
+                errors.append(f"SoundAttenuation '{sa.name}' inner_radius must be >= 0: {sa.inner_radius}")
+            if sa.falloff_distance <= 0.0:
+                errors.append(f"SoundAttenuation '{sa.name}' falloff_distance must be > 0: {sa.falloff_distance}")
+
+        for da in manifest.data_assets:
+            if not da.dest.startswith("/Game/"):
+                errors.append(f"DataAsset '{da.name}' dest must start with '/Game/': {da.dest}")
+            if not da.asset_class.strip():
+                errors.append(f"DataAsset '{da.name}' requires non-empty 'asset_class'.")
 
         return errors

@@ -99,6 +99,28 @@ def _serialize_scaffolding(manifest: Manifest) -> Dict[str, Any]:
         for abp in manifest.anim_blueprints
     ]
 
+    sound_attenuations_payload = [
+        {
+            "name": sa.name,
+            "dest": sa.dest,
+            "inner_radius": sa.inner_radius,
+            "falloff_distance": sa.falloff_distance,
+            "spatialize": sa.spatialize,
+            "attenuation_shape": sa.attenuation_shape,
+        }
+        for sa in manifest.sound_attenuations
+    ]
+
+    data_assets_payload = [
+        {
+            "name": da.name,
+            "dest": da.dest,
+            "asset_class": da.asset_class,
+            "properties": da.properties,
+        }
+        for da in manifest.data_assets
+    ]
+
     return {
         "project_name": manifest.project_name,
         "materials": materials_payload,
@@ -106,6 +128,8 @@ def _serialize_scaffolding(manifest: Manifest) -> Dict[str, Any]:
         "blueprints": blueprints_payload,
         "anim_montages": anim_montages_payload,
         "anim_blueprints": anim_bps_payload,
+        "sound_attenuations": sound_attenuations_payload,
+        "data_assets": data_assets_payload,
     }
 
 
@@ -379,6 +403,58 @@ def _create_anim_blueprint(spec: dict, saved_dirs: set) -> None:
     saved_dirs.add(spec["dest"])
 
 
+def _resolve_ue_value(val):
+    if isinstance(val, str) and val.startswith("/Game/"):
+        loaded = unreal.EditorAssetLibrary.load_asset(val)
+        return loaded if loaded is not None else val
+    if isinstance(val, list):
+        return [_resolve_ue_value(v) for v in val]
+    if isinstance(val, dict):
+        return {{k: _resolve_ue_value(v) for k, v in val.items()}}
+    return val
+
+
+def _create_sound_attenuation(spec: dict, saved_dirs: set) -> None:
+    factory = unreal.SoundAttenuationFactory() if hasattr(unreal, "SoundAttenuationFactory") else None
+    sa = _get_or_create_asset(spec["name"], spec["dest"], unreal.SoundAttenuation, factory)
+    if sa is not None and hasattr(sa, "get_editor_property"):
+        try:
+            settings = sa.get_editor_property("attenuation")
+            if settings is not None and hasattr(settings, "set_editor_property"):
+                settings.set_editor_property("spatialize", bool(spec.get("spatialize", True)))
+                settings.set_editor_property("falloff_distance", float(spec.get("falloff_distance", 4500.0)))
+                if hasattr(unreal, "Vector"):
+                    r = float(spec.get("inner_radius", 400.0))
+                    settings.set_editor_property("attenuation_shape_extents", unreal.Vector(r, 0.0, 0.0))
+                sa.set_editor_property("attenuation", settings)
+        except Exception:
+            pass
+    saved_dirs.add(spec["dest"])
+
+
+def _create_data_asset(spec: dict, saved_dirs: set) -> None:
+    asset_cls = unreal.load_class(None, spec["asset_class"])
+    if asset_cls is None:
+        raise RuntimeError(f"[ueforge] Could not load DataAsset class: {{spec['asset_class']}}")
+
+    factory = unreal.DataAssetFactory() if hasattr(unreal, "DataAssetFactory") else None
+    if factory is not None and hasattr(factory, "set_editor_property"):
+        try:
+            factory.set_editor_property("data_asset_class", asset_cls)
+        except Exception:
+            pass
+
+    da = _get_or_create_asset(spec["name"], spec["dest"], asset_cls, factory)
+    if da is not None and hasattr(da, "set_editor_property"):
+        for prop_name, prop_val in spec.get("properties", {{}}).items():
+            resolved = _resolve_ue_value(prop_val)
+            try:
+                da.set_editor_property(prop_name, resolved)
+            except Exception:
+                pass
+    saved_dirs.add(spec["dest"])
+
+
 def scaffold_all() -> dict:
     saved_dirs = set()
     counts = {{
@@ -387,6 +463,8 @@ def scaffold_all() -> dict:
         "blueprints": 0,
         "anim_montages": 0,
         "anim_blueprints": 0,
+        "sound_attenuations": 0,
+        "data_assets": 0,
     }}
 
     for mat_spec in SPEC.get("materials", []):
@@ -414,6 +492,14 @@ def scaffold_all() -> dict:
     for abp_spec in SPEC.get("anim_blueprints", []):
         _create_anim_blueprint(abp_spec, saved_dirs)
         counts["anim_blueprints"] += 1
+
+    for sa_spec in SPEC.get("sound_attenuations", []):
+        _create_sound_attenuation(sa_spec, saved_dirs)
+        counts["sound_attenuations"] += 1
+
+    for da_spec in SPEC.get("data_assets", []):
+        _create_data_asset(da_spec, saved_dirs)
+        counts["data_assets"] += 1
 
     for d in sorted(saved_dirs):
         unreal.EditorAssetLibrary.save_directory(d, only_if_is_dirty=False, recursive=True)

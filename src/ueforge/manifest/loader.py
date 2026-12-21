@@ -16,10 +16,12 @@ from ueforge.domain.models import (
     AssetRule,
     BlueprintSpec,
     CppBuildConfig,
+    DataAssetSpec,
     EnhancedInputSpec,
     InputActionSpec,
     Manifest,
     MaterialSpec,
+    SoundAttenuationSpec,
     TestHook,
 )
 from ueforge.domain.profiles import (
@@ -103,6 +105,8 @@ class ManifestLoader:
         materials = self._parse_materials(data.get("materials", []))
         anim_montages = self._parse_anim_montages(data.get("anim_montages", []))
         anim_blueprints = self._parse_anim_blueprints(data.get("anim_blueprints", []))
+        sound_attenuations = self._parse_sound_attenuations(data.get("sound_attenuations", []))
+        data_assets = self._parse_data_assets(data.get("data_assets", []))
 
         return Manifest(
             root=resolved.parent,
@@ -120,6 +124,8 @@ class ManifestLoader:
             materials=materials,
             anim_montages=anim_montages,
             anim_blueprints=anim_blueprints,
+            sound_attenuations=sound_attenuations,
+            data_assets=data_assets,
         )
 
     def _parse_profiles(self, raw: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
@@ -333,3 +339,41 @@ class ManifestLoader:
                 )
             )
         return anim_bps
+
+    def _parse_sound_attenuations(self, raw: Sequence[Any]) -> List[SoundAttenuationSpec]:
+        result: List[SoundAttenuationSpec] = []
+        for idx, entry in enumerate(raw):
+            if not isinstance(entry, dict):
+                raise ValueError(f"sound_attenuations[{idx}] must be a table/object")
+            for req in ("name", "dest"):
+                if req not in entry:
+                    raise ValueError(f"sound_attenuations[{idx}] missing required key '{req}'")
+            result.append(
+                SoundAttenuationSpec(
+                    name=str(entry["name"]),
+                    dest=str(entry["dest"]).rstrip("/"),
+                    inner_radius=float(entry.get("inner_radius", 400.0)),
+                    falloff_distance=float(entry.get("falloff_distance", 4500.0)),
+                    spatialize=bool(entry.get("spatialize", True)),
+                    attenuation_shape=str(entry.get("attenuation_shape", "Sphere")),
+                )
+            )
+        return result
+
+    def _parse_data_assets(self, raw: Sequence[Any]) -> List[DataAssetSpec]:
+        result: List[DataAssetSpec] = []
+        for idx, entry in enumerate(raw):
+            if not isinstance(entry, dict):
+                raise ValueError(f"data_assets[{idx}] must be a table/object")
+            for req in ("name", "dest", "asset_class"):
+                if req not in entry:
+                    raise ValueError(f"data_assets[{idx}] missing required key '{req}'")
+            result.append(
+                DataAssetSpec(
+                    name=str(entry["name"]),
+                    dest=str(entry["dest"]).rstrip("/"),
+                    asset_class=str(entry["asset_class"]),
+                    properties=dict(entry.get("properties", {})),
+                )
+            )
+        return result

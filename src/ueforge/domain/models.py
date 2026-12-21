@@ -105,6 +105,24 @@ class AnimBlueprintSpec:
 
 
 @dataclass(frozen=True)
+class SoundAttenuationSpec:
+    name: str
+    dest: str
+    inner_radius: float = 400.0
+    falloff_distance: float = 4500.0
+    spatialize: bool = True
+    attenuation_shape: str = "Sphere"
+
+
+@dataclass(frozen=True)
+class DataAssetSpec:
+    name: str
+    dest: str
+    asset_class: str
+    properties: Dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class ResolvedTarget:
     target_id: str
     asset_name: str
@@ -138,6 +156,8 @@ class Manifest:
     materials: List[MaterialSpec] = field(default_factory=list)
     anim_montages: List[AnimMontageSpec] = field(default_factory=list)
     anim_blueprints: List[AnimBlueprintSpec] = field(default_factory=list)
+    sound_attenuations: List[SoundAttenuationSpec] = field(default_factory=list)
+    data_assets: List[DataAssetSpec] = field(default_factory=list)
 
 
 @dataclass

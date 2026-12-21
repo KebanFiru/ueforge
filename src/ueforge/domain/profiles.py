@@ -61,6 +61,16 @@ DEFAULT_PROFILES: Dict[str, Dict[str, Any]] = {
         "remove_redundant_keys": True,
         "import_custom_attribute": True,
     },
+    "audio": {
+        "import_as_audio": True,
+        "import_mesh": False,
+        "import_animations": False,
+        "sound_class": "",
+        "attenuation_settings": "",
+        "looping": False,
+        "volume": 1.0,
+        "compression_quality": 40,
+    },
 }
 
 
