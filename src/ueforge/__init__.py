@@ -1,4 +1,4 @@
 """ueforge — CMake-like declarative Blender-to-UE5 pipeline (SOLID layered architecture)."""
 
 __all__ = ["__version__"]
-__version__ = "0.3.0a0"
+__version__ = "0.4.0a0"

@@ -4,25 +4,31 @@
 
 Zero external dependencies — pure Python 3.11+ standard library. Designed for **split environments**: author code, scripts, `.blend` files, and declarative `.uasset` specs on **Linux/macOS/CI** without UE5 or Blender installed, and build/import/scaffold on **Windows (or a UE5 build node)** using a single portable manifest (`ueforge.toml`).
 
-> **Status & Honest Scope (`v0.3.0a0`):**
-> - Asset discovery, SHA-256 incremental caching, `.blend` / `bpy` / `.fbx` workflows, and `ueforge test` are verified via cross-platform unit tests & CI.
-> - **`scaffold-ue5`** (Data-Only Blueprints, Enhanced Input, MPC/MI/HLSL Materials) and **`build-cpp`** are **alpha / mock-verified** — live Windows `UnrealEditor-Cmd.exe` verification on UE 5.4/5.5 is in progress.
+> **Status & Honest Scope (`v0.4.0a0`):**
+> - Asset discovery, SHA-256 incremental caching, `.blend` / `bpy` / `.fbx` / `.glb` / audio (`.wav`/`.ogg`/`.flac`/`.aiff`) workflows, and `ueforge test` are verified via cross-platform unit tests & CI.
+> - **`scaffold-ue5`** (Data-Only Blueprints, Enhanced Input, MPC/MI/HLSL Materials, AnimMontages, Multi-Layer AnimBlueprints, SoundAttenuations, DataAssets) and **`build-cpp`** are **alpha / mock-verified** — live Windows `UnrealEditor-Cmd.exe` verification on UE 5.4/5.5 is in progress.
 > - **Intentionally out of scope:** Blueprint **Event Graph node wiring** and **AnimBP state machines** (UE5 Python does not reliably support graph wiring; keep gameplay logic in C++ and Blueprints as data-only shells).
 
 ---
 
 ## Features
 
-- **Four asset workflows (`[[rules]]`):**
+- **Five asset workflows (`[[rules]]`):**
   - `blend_glob` — Artist-authored `.blend` files exported headlessly via built-in `_blend_export_helper.py`.
   - `script_glob` — Procedural Blender Python (`bpy`) generator scripts (`generate_*.py`).
   - `fbx_glob` — Raw `.fbx` files imported incrementally without launching Blender.
   - `gltf_glob` — Raw `.gltf` / `.glb` files imported via UE5 Interchange (`InterchangeManager`) without launching Blender.
+  - `audio_glob` — Pre-authored or procedural `.wav`/`.ogg`/`.flac`/`.aiff` audio imported with `[profiles.audio]` (`SoundWave` volume/looping/compression/attenuation/sound_class).
+- **Two-pass animation import (`[profiles.animation]`):** Imports meshes/skeletal meshes first so `USkeleton` assets exist on disk, then imports animation-only FBX clips bound to `skeleton_path`.
 - **Watch mode (`ueforge watch`):** Pure-stdlib polling watcher with debounce that rebuilds only changed `.blend`/script targets and optionally refreshes/runs UE5 import.
 - **Declarative UE5 `.uasset` scaffolding (`ueforge scaffold-ue5`):**
   - `[[materials]]` — Material Parameter Collections (`mpc`), Custom HLSL Materials (`custom_hlsl`), and Material Instances (`material_instance`).
   - `[[enhanced_input]]` — `InputAction` (`Boolean`, `Axis1D`, `Axis2D`, `Axis3D`) + `InputMappingContext` key bindings.
   - `[[blueprints]]` — Data-Only Blueprints from C++ parent classes with CDO property defaults (automatically loads `/Game/...` asset references).
+  - `[[anim_montages]]` — `UAnimMontage` assets bound to target skeleton, sequence, slot name, and blend in/out times.
+  - `[[anim_blueprints]]` — Multi-layer `UAnimBlueprint` shells bound to a C++ `AnimInstance` parent class, target skeleton, registered slot names, and `AnimationLayerConfigs` metadata.
+  - `[[sound_attenuations]]` — Spatial `USoundAttenuation` presets (`inner_radius`, `falloff_distance`, `spatialize`).
+  - `[[data_assets]]` — Custom `UDataAsset` instances with recursive `/Game/...` asset reference resolution (e.g. `EventCues` maps).
 - **C++ compilation wrapper (`ueforge build-cpp`):** Cross-platform `UnrealBuildTool` (`Build.bat` / `Build.sh`) launcher driven by `[cpp_build]`.
 - **Incremental SHA-256 caching (`.ueforge/state.json`):** Rebuilds only `DIRTY` targets when source files, `shared_deps`, profiles, or exports change.
 - **Declarative test runner (`ueforge test`):** Runs `[[tests]]` hooks (e.g. CMake + CTest C++ core tests) with `--filter` and `--dry-run`.
