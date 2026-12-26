@@ -35,7 +35,8 @@ class PreflightService:
         self._toolchain = toolchain
 
     def run(
-        self, manifest: Manifest, plan: BuildPlan, checks: Sequence[str] = CHECK_NAMES, blender_bin: Optional[str] = None
+        self, manifest: Manifest, plan: BuildPlan, checks: Sequence[str] = CHECK_NAMES, blender_bin: Optional[str] = None,
+        blender_required: bool = False,
     ) -> List[Finding]:
         config = manifest.preflight
         dirs = source_dirs(manifest)
@@ -54,5 +55,6 @@ class PreflightService:
                 manifest, plan, config, self._executor, blender_bin or self._toolchain.find_blender(),
                 run_models="models" in checks, run_walk="walk" in checks,
                 socket_names=code_socket_names(files, manifest.root),
+                blender_required=blender_required,
             ))
         return sorted(findings, key=lambda f: (_ORDER[f.severity], f.check, f.subject))

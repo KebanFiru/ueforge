@@ -13,6 +13,7 @@ from ueforge.infrastructure.toolchain import SystemToolchainLocator, _version_ke
 from ueforge.preflight import ERROR, WARNING
 from ueforge.preflight.cpp_decls import read_decls
 from ueforge.preflight.models import judge_models, judge_walk
+from ueforge.preflight.references import code_references
 from ueforge.planning.state_store import JsonFileStateStore
 from ueforge.runners.ue5_importer import UE5ImportService
 
@@ -110,6 +111,15 @@ class TestPreflight(unittest.TestCase):
             self.assertEqual(len([f for f in findings if f.subject == "DA_Fx.Cues.Bang"]), 2)
             self.assertTrue(any(f.subject == "ABP_Hero" and f.severity == WARNING for f in findings))
             self.assertEqual(main(["-f", str(Path(tmp) / "ueforge.toml"), "preflight", "--only", "scaffold"]), 1)
+
+    def test_comments_are_ignored_without_shifting_line_numbers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp) / "A.cpp"
+            file.write_text(
+                'int a;\n\n// "/Game/No"\n/* "/Game/No2"\n*/\n*Ptr = Load("/Game/Yes");\nF("x/*");\nG("/Game/Too");\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(code_references([file], Path(tmp)), {"/Game/Yes": "A.cpp:6", "/Game/Too": "A.cpp:8"})
 
     def test_bad_manifest_is_reported_without_traceback(self):
         with tempfile.TemporaryDirectory() as tmp:

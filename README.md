@@ -50,7 +50,7 @@ ueforge scaffold-ue5    # create editor assets
 | --- | --- | --- |
 | `references` | `/Game/...` and `/Script/...` paths your C++ asks for that nothing produces | Python |
 | `scaffold` | Unknown data-asset keys and fields, AnimBlueprints that will be empty shells | Python |
-| `models` | Collision meshes Unreal would ignore, static animations, unknown bones, socket names the code uses that the import will not create | Blender |
+| `models` | Collision meshes Unreal would ignore, static animations, unknown bones, socket names the code uses that the import may not create | Blender |
 | `walk` | Places a character capsule cannot reach on foot: steep ramps, low openings, gaps | Blender |
 
 ```bash
@@ -64,7 +64,7 @@ Example output:
 ```text
   [ERROR  ] references /Game/Audio/SFX/SFX_Bell: nothing in the manifest produces this asset (Source/Game/Bell.cpp:41)
   [ERROR  ] walk       SM_Ship:hold: cannot be reached on foot (step 45 cm, slope 44.8 deg)
-  [WARNING] models     Socket_Weapon_R: only an empty on skeletal mesh SK_Hero: Unreal does not import it as a socket, ...
+  [WARNING] models     Socket_Weapon_R: only an empty on skeletal mesh SK_Hero: it may not become a socket, ...
   [WARNING] scaffold   ABP_Hero: AnimBlueprint is created as an empty shell: ...
 ueforge preflight - 2 error(s), 2 warning(s), 0 note(s)
 ```
@@ -90,9 +90,13 @@ step_height = 45
 max_slope_deg = 44.76
 ```
 
+A path built at run time (`/Game/Anim/Anim_%s`) is only matched as a pattern: one matching asset
+satisfies it. List every asset such code can load in `required_assets` to catch a missing one.
+Without Blender, `models` and `walk` are skipped with a warning (an error if requested with `--only`).
+
 **What it cannot tell you:** wrong Unreal API use, import behaviour, shaders, physics or looks.
 The walk check is a grid approximation over one mesh's collision: it ignores other actors, jumping,
-crouching and swimming. Passing preflight does not replace a run in the editor.
+falling, crouching and swimming. Passing preflight does not replace a run in the editor.
 
 ## Commands
 

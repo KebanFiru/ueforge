@@ -114,7 +114,8 @@ def _cmd_verify(container: ServiceContainer, args: argparse.Namespace) -> int:
 def _cmd_preflight(container: ServiceContainer, args: argparse.Namespace) -> int:
     manifest, plan = _load_manifest_and_plan(container, args)
     checks = args.only or list(CHECK_NAMES)
-    findings = container.preflight.run(manifest, plan, checks=checks, blender_bin=args.blender)
+    findings = container.preflight.run(manifest, plan, checks=checks, blender_bin=args.blender,
+                                       blender_required=bool(set(args.only or ()) & {"models", "walk"}))
     counts = {level: sum(1 for f in findings if f.severity == level) for level in (ERROR, WARNING, INFO)}
     if args.json:
         print(json.dumps({"counts": counts, "findings": [asdict(f) for f in findings]}, indent=2))

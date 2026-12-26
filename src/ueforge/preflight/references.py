@@ -42,10 +42,16 @@ def produced_assets(manifest: Manifest, plan: BuildPlan) -> tuple[Set[str], List
     return assets, unknown
 
 
+# Literals are matched too, so that "/*" inside a string does not open a comment.
+_CPP_TOKEN = re.compile(r'''"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])+'|//[^\n]*|/\*.*?\*/''', re.S)
+
+
 def strip_comments_keep_lines(file: Path) -> str:
-    """Blank out whole-line C++ comments without moving any line."""
+    """Blank out C++ comments without moving any line."""
     text = file.read_text(encoding="utf-8", errors="replace")
-    return re.sub(r"(?m)^\s*(?://|/?\*).*$", "", text) if file.suffix in (".h", ".cpp") else text
+    if file.suffix not in (".h", ".cpp"):
+        return text
+    return _CPP_TOKEN.sub(lambda m: "\n" * m[0].count("\n") if m[0].startswith(("//", "/*")) else m[0], text)
 
 
 def code_references(files: List[Path], root: Path) -> Dict[str, str]:

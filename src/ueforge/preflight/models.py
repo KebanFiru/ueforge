@@ -11,7 +11,7 @@ from typing import Dict, List, Optional
 from ueforge.core.protocols import CommandExecutor
 from ueforge.domain.models import BuildPlan, Manifest, PlannedTarget
 from ueforge.preflight.references import _FORMAT
-from ueforge.preflight.report import ERROR, INFO, WARNING, Finding
+from ueforge.preflight.report import ERROR, WARNING, Finding
 
 INSPECT_SCRIPT = Path(__file__).resolve().parent / "_inspect_models.py"
 
@@ -22,6 +22,7 @@ WALK_DEFAULTS = {"radius": 34.0, "height": 176.0, "step_height": 45.0, "max_slop
 def check_models(
     manifest: Manifest, plan: BuildPlan, config: dict, executor: CommandExecutor, blender_bin: Optional[str],
     run_models: bool = True, run_walk: bool = True, socket_names: Optional[Dict[str, str]] = None,
+    blender_required: bool = False,
 ) -> List[Finding]:
     findings: List[Finding] = []
     exports: Dict[str, PlannedTarget] = {}
@@ -47,7 +48,8 @@ def check_models(
     if not inspect and not walks:
         return findings
     if not blender_bin:
-        findings.append(Finding(INFO, "models", "blender", "Blender not found: model and walk checks were skipped"))
+        severity = ERROR if blender_required else WARNING
+        findings.append(Finding(severity, "models", "blender", "Blender not found: model and walk checks were skipped"))
         return findings
 
     with tempfile.TemporaryDirectory() as folder:
@@ -125,7 +127,8 @@ def judge_sockets(
     """Check the `Socket_*` names the code uses against what Unreal's FBX importer will create.
 
     On static meshes an empty called `SOCKET_Name` (any case) becomes a socket called `Name`.
-    On skeletal meshes empties do not become sockets at all.
+    On skeletal meshes empties are not reliably turned into sockets: depending on the engine version they
+    are dropped or imported as bones.
     """
     findings: List[Finding] = []
     for name, where in sorted(wanted.items()):
@@ -135,8 +138,8 @@ def judge_sockets(
         if fnmatch.filter(bones, pattern):
             continue
         if skeletal:
-            message = (f"only an empty on skeletal mesh {skeletal_empties[skeletal[0]]}: Unreal does not import it "
-                       "as a socket, so add it to the skeleton in the editor or attach to a bone")
+            message = (f"only an empty on skeletal mesh {skeletal_empties[skeletal[0]]}: it may not become a socket, "
+                       "so check the name in the Skeleton editor after importing")
         elif static:
             message = f"Unreal imports this socket as '{static[0][7:]}' (the 'Socket_' prefix is removed)"
         else:
