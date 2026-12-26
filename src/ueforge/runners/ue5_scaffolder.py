@@ -505,7 +505,7 @@ def _create_sound_attenuation(spec: dict) -> None:
 
 
 def _enum_value(enum_cls, name: str):
-    """Editor Python renames `CannonImpactWood` to `CANNON_IMPACT_WOOD`; match either form."""
+    """Editor Python renames `DoorOpen` to `DOOR_OPEN`; match either form."""
     wanted = name.replace("_", "").lower()
     for attr in dir(enum_cls):
         if attr.isupper() and attr.replace("_", "").lower() == wanted:

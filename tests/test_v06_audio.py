@@ -25,7 +25,7 @@ class TestAudioWorkflows(unittest.TestCase):
             (root / "Game.uproject").write_text("{}", encoding="utf-8")
             sfx_dir = root / "audio" / "pack" / "export"
             sfx_dir.mkdir(parents=True)
-            (sfx_dir / "SFX_Cannon.wav").write_bytes(b"RIFF")
+            (sfx_dir / "SFX_Explosion.wav").write_bytes(b"RIFF")
             (sfx_dir / "SFX_Bell.ogg").write_bytes(b"OggS")
 
             manifest_path = root / "ueforge.toml"
@@ -112,9 +112,9 @@ profile = "audio"
                     sys.modules["unreal"] = old_unreal
 
             self.assertEqual(count, 2)
-            self.assertAlmostEqual(configured["SFX_Cannon"].props["volume"], 0.85)
-            self.assertEqual(configured["SFX_Cannon"].props["compression_quality"], 55)
-            self.assertIs(configured["SFX_Cannon"].props["attenuation_settings"], assets["/Game/Audio/SA_SFX"])
+            self.assertAlmostEqual(configured["SFX_Explosion"].props["volume"], 0.85)
+            self.assertEqual(configured["SFX_Explosion"].props["compression_quality"], 55)
+            self.assertIs(configured["SFX_Explosion"].props["attenuation_settings"], assets["/Game/Audio/SA_SFX"])
 
     def test_sound_attenuation_and_data_asset_scaffolding(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -129,17 +129,17 @@ uproject = "Game.uproject"
 assets_root = "."
 
 [[sound_attenuations]]
-name = "SA_PirateSFX"
+name = "SA_SFX"
 dest = "/Game/Audio"
 inner_radius = 450.0
 falloff_distance = 5500.0
 spatialize = true
 
 [[data_assets]]
-name = "DA_PirateAudioVFX"
+name = "DA_AudioCues"
 dest = "/Game/Audio"
-asset_class = "/Script/PirateGame.PirateAudioVFXDataAsset"
-properties = { EventCues = { CannonFire = { SoundAsset = "/Game/Audio/SFX/SFX_CannonFire", BaseVolume = 1.0 } } }
+asset_class = "/Script/MyGame.AudioCueDataAsset"
+properties = { EventCues = { Explosion = { SoundAsset = "/Game/Audio/SFX/SFX_Explosion", BaseVolume = 1.0 } } }
 """,
                 encoding="utf-8",
             )
@@ -184,7 +184,7 @@ properties = { EventCues = { CannonFire = { SoundAsset = "/Game/Audio/SFX/SFX_Ca
             fake_unreal.load_class = lambda outer, name: object
             fake_unreal.EditorAssetLibrary = types.SimpleNamespace(
                 does_asset_exist=lambda p: False,
-                load_asset=lambda p: fake_sound if p == "/Game/Audio/SFX/SFX_CannonFire" else None,
+                load_asset=lambda p: fake_sound if p == "/Game/Audio/SFX/SFX_Explosion" else None,
                 save_asset=lambda *a, **kw: None,
             )
             fake_unreal.AssetToolsHelpers = types.SimpleNamespace(
@@ -208,10 +208,10 @@ properties = { EventCues = { CannonFire = { SoundAsset = "/Game/Audio/SFX/SFX_Ca
 
             self.assertEqual(counts["sound_attenuations"], 1)
             self.assertEqual(counts["data_assets"], 1)
-            sa = created["/Game/Audio/SA_PirateSFX"]
+            sa = created["/Game/Audio/SA_SFX"]
             self.assertAlmostEqual(sa.props["attenuation"].props["falloff_distance"], 5500.0)
-            da = created["/Game/Audio/DA_PirateAudioVFX"]
-            self.assertIs(da.props["EventCues"]["CannonFire"]["SoundAsset"], fake_sound)
+            da = created["/Game/Audio/DA_AudioCues"]
+            self.assertIs(da.props["EventCues"]["Explosion"]["SoundAsset"], fake_sound)
 
 
 if __name__ == "__main__":

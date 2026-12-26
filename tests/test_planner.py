@@ -13,11 +13,11 @@ class TestPlanner(unittest.TestCase):
             shared = root / "shared_utils.py"
             shared.write_text("v1", encoding="utf-8")
 
-            script = root / "assets/weapons/cutlass/generate_cutlass.py"
+            script = root / "assets/weapons/sword/generate_sword.py"
             script.parent.mkdir(parents=True)
             script.write_text("print('v1')", encoding="utf-8")
 
-            fbx = script.parent / "export/SM_Weapon_Cutlass.fbx"
+            fbx = script.parent / "export/SM_Weapon_Sword.fbx"
             fbx.parent.mkdir(parents=True)
             fbx.write_bytes(b"FBX_V1")
 

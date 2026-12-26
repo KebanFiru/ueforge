@@ -30,27 +30,27 @@ platform = "Win64"
 configuration = "Development"
 
 [[materials]]
-name = "MPC_Ocean"
+name = "MPC_World"
 dest = "/Game/Materials"
 kind = "mpc"
-scalar_params = { ServerOceanTime = 0.0 }
+scalar_params = { WindTime = 0.0 }
 
 [[materials]]
-name = "M_Ocean_Gerstner"
+name = "M_Foliage_Wind"
 dest = "/Game/Materials"
 kind = "custom_hlsl"
 output_pin = "WorldPositionOffset"
 base_color = [0.05, 0.30, 0.45, 1.0]
 roughness = 0.12
-mpc_path = "/Game/Materials/MPC_Ocean"
-mpc_time_param = "ServerOceanTime"
+mpc_path = "/Game/Materials/MPC_World"
+mpc_time_param = "WindTime"
 hlsl_code = "return float3(0.0, 0.0, sin(TimeSec) * 40.0);"
 
 [[materials]]
 name = "MI_Team_Red"
 dest = "/Game/Materials"
 kind = "material_instance"
-parent = "/Game/Materials/M_Ocean_Gerstner"
+parent = "/Game/Materials/M_Foliage_Wind"
 vector_params = { Tint = [0.8, 0.2, 0.1, 1.0] }
 
 [[enhanced_input]]
@@ -62,9 +62,9 @@ actions = [
 ]
 
 [[blueprints]]
-name = "BP_Ship"
+name = "BP_Door"
 dest = "/Game/Blueprints"
-parent_class = "/Script/Demo.ShipPawn"
+parent_class = "/Script/Demo.DoorActor"
 properties = { TeamId = 1, HullRef = "/Game/Materials/MI_Team_Red" }
 ''',
                 encoding="utf-8",
@@ -182,14 +182,14 @@ properties = { TeamId = 1, HullRef = "/Game/Materials/MI_Team_Red" }
                 else:
                     sys.modules.pop("unreal", None)
 
-            self.assertIn("/Game/Materials/MPC_Ocean", created_assets)
-            self.assertIn("/Game/Materials/M_Ocean_Gerstner", created_assets)
+            self.assertIn("/Game/Materials/MPC_World", created_assets)
+            self.assertIn("/Game/Materials/M_Foliage_Wind", created_assets)
             self.assertIn("/Game/Materials/MI_Team_Red", created_assets)
             self.assertIn("/Game/Input/IMC_Default", created_assets)
             self.assertIn("/Game/Input/IA_Move", created_assets)
-            self.assertIn("/Game/Blueprints/BP_Ship", created_assets)
-            self.assertEqual(compiled_bps, ["BP_Ship"])
-            self.assertEqual(recompiled_mats, ["M_Ocean_Gerstner"])
+            self.assertIn("/Game/Blueprints/BP_Door", created_assets)
+            self.assertEqual(compiled_bps, ["BP_Door"])
+            self.assertEqual(recompiled_mats, ["M_Foliage_Wind"])
             self.assertEqual(len(mapped_keys), 5)
             self.assertEqual(set(saved_assets), set(created_assets))
 

@@ -14,17 +14,17 @@ class TestUE5Generator(unittest.TestCase):
     def test_emitted_script_executes_against_mock_unreal(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            sm_script = root / "assets/ships/sloop/generate_sloop.py"
+            sm_script = root / "assets/vehicles/truck/generate_truck.py"
             sm_script.parent.mkdir(parents=True)
-            sm_script.write_text("# sloop", encoding="utf-8")
-            sm_fbx = sm_script.parent / "export/SM_Ship_Sloop.fbx"
+            sm_script.write_text("# truck", encoding="utf-8")
+            sm_fbx = sm_script.parent / "export/SM_Vehicle_Truck.fbx"
             sm_fbx.parent.mkdir(parents=True)
             sm_fbx.write_bytes(b"FBX")
 
-            sk_script = root / "assets/chars/pirate/generate_pirate.py"
+            sk_script = root / "assets/chars/hero/generate_hero.py"
             sk_script.parent.mkdir(parents=True)
-            sk_script.write_text("# pirate", encoding="utf-8")
-            sk_fbx = sk_script.parent / "export/SK_Pirate.fbx"
+            sk_script.write_text("# hero", encoding="utf-8")
+            sk_fbx = sk_script.parent / "export/SK_Hero.fbx"
             sk_fbx.parent.mkdir(parents=True)
             sk_fbx.write_bytes(b"FBX")
 
@@ -35,9 +35,9 @@ class TestUE5Generator(unittest.TestCase):
 name = "MockUE"
 
 [[rules]]
-name = "ships"
-script_glob = "assets/ships/*/generate_*.py"
-ue5_dest = "/Game/Assets/Ships/{asset_name_pascal}"
+name = "vehicles"
+script_glob = "assets/vehicles/*/generate_*.py"
+ue5_dest = "/Game/Assets/Vehicles/{asset_name_pascal}"
 profile = "static_mesh"
 
 [[rules]]
@@ -101,11 +101,11 @@ profile = "skeletal_mesh"
                     sys.modules.pop("unreal", None)
 
             self.assertEqual(len(imported_tasks), 2)
-            self.assertEqual(sorted(saved_dirs), ["/Game/Assets/Characters/Pirate", "/Game/Assets/Ships/Sloop"])
+            self.assertEqual(sorted(saved_dirs), ["/Game/Assets/Characters/Hero", "/Game/Assets/Vehicles/Truck"])
             by_dest = {t.destination_path: t for t in imported_tasks}
-            self.assertFalse(by_dest["/Game/Assets/Ships/Sloop"].options.static_mesh_import_data.auto_generate_collision)
-            self.assertTrue(by_dest["/Game/Assets/Characters/Pirate"].options.import_as_skeletal)
-            self.assertTrue(by_dest["/Game/Assets/Characters/Pirate"].options.create_physics_asset)
+            self.assertFalse(by_dest["/Game/Assets/Vehicles/Truck"].options.static_mesh_import_data.auto_generate_collision)
+            self.assertTrue(by_dest["/Game/Assets/Characters/Hero"].options.import_as_skeletal)
+            self.assertTrue(by_dest["/Game/Assets/Characters/Hero"].options.create_physics_asset)
 
 
 if __name__ == "__main__":

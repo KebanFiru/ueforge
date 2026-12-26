@@ -83,7 +83,7 @@ Example output:
 
 ```text
   [ERROR  ] references /Game/Audio/SFX/SFX_Bell: nothing in the manifest produces this asset (Source/Game/Bell.cpp:41)
-  [ERROR  ] walk       SM_Ship:hold: cannot be reached on foot (step 45 cm, slope 44.8 deg)
+  [ERROR  ] walk       SM_House:attic: cannot be reached on foot (step 45 cm, slope 44.8 deg)
   [WARNING] models     Socket_Weapon_R: only an empty on skeletal mesh SK_Hero: it may not become a socket, ...
   [WARNING] scaffold   ABP_Hero: AnimBlueprint is created as an empty shell: ...
 ueforge preflight - 2 error(s), 2 warning(s), 0 note(s)
@@ -98,12 +98,12 @@ script_globs = ["Scripts/*.py"]              # other files that mention /Game/ p
 external_assets = ["/Game/Maps/*"]           # made by hand or by your own scripts
 required_assets = ["/Game/UI/WBP_Hud"]       # must exist although no literal mentions them
 ignore = ["/Game/Developers/*"]
-require_collision = ["SM_Ship*"]             # meshes that must carry UCX_ collision
+require_collision = ["SM_House*"]            # meshes that must carry UCX_ collision
 
 [[preflight.walk]]
-mesh = "SM_Ship"                             # an exported FBX, by name
+mesh = "SM_House"                            # an exported FBX, by name
 start = [200, 0, 95]                         # Unreal centimetres, mesh space
-goals = [{ name = "hold", point = [0, 100, -135] }]
+goals = [{ name = "attic", point = [0, 100, 320] }]
 radius = 34                                  # capsule; defaults follow CharacterMovement
 height = 176
 step_height = 45
@@ -151,10 +151,10 @@ ue5_dest = "/Game/Props/{asset_name_pascal}"
 profile = "static_mesh"              # static_mesh, skeletal_mesh, animation, audio, chaos_source
 
 [[materials]]
-name = "MPC_Ocean"
+name = "MPC_World"
 dest = "/Game/Materials"
 kind = "mpc"                         # mpc, material_instance, custom_hlsl
-scalar_params = { OceanTime = 0.0 }
+scalar_params = { WindStrength = 1.0 }
 
 [[enhanced_input]]
 context_name = "IMC_Default"
@@ -162,10 +162,10 @@ dest = "/Game/Input"
 actions = [{ name = "IA_Jump", value_type = "Boolean", keys = ["SpaceBar"] }]
 
 [[blueprints]]
-name = "BP_Ship"
+name = "BP_Door"
 dest = "/Game/Blueprints"
-parent_class = "/Script/MyGame.ShipPawn"
-properties = { TeamId = 0 }
+parent_class = "/Script/MyGame.DoorActor"
+properties = { OpenAngle = 90.0 }
 
 [[data_assets]]
 name = "DA_Audio"
