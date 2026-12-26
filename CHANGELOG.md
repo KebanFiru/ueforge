@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0a0
 
 ### Added
 - `scaffold-ue5 --force`.
