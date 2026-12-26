@@ -5,6 +5,7 @@ import types
 import unittest
 from pathlib import Path
 
+from editor_basics import ImportedTask, add_editor_basics
 from ueforge.cli import create_default_container
 from ueforge.manifest import load_manifest, resolve_targets
 
@@ -67,7 +68,7 @@ profile = "skeletal_mesh"
                     self.static_mesh_import_data = FakeImportData()
                     self.skeletal_mesh_import_data = FakeImportData()
 
-            class FakeTask:
+            class FakeTask(ImportedTask):
                 pass
 
             unreal_mod = types.ModuleType("unreal")
@@ -89,6 +90,7 @@ profile = "skeletal_mesh"
             unreal_mod.log_warning = lambda msg: None
 
             old = sys.modules.get("unreal")
+            add_editor_basics(unreal_mod, root)
             sys.modules["unreal"] = unreal_mod
             try:
                 runpy.run_path(str(out_script), run_name="__main__")

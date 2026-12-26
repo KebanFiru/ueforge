@@ -1,152 +1,198 @@
 # ueforge
 
-**CMake-like declarative, incremental Blender → Unreal Engine 5 asset, scaffolding & build pipeline.**
+**A declarative, incremental Blender → Unreal Engine 5 content pipeline, with checks that run before Unreal does.**
 
-Zero external dependencies — pure Python 3.11+ standard library. Designed for **split environments**: author code, scripts, `.blend` files, and declarative `.uasset` specs on **Linux/macOS/CI** without UE5 or Blender installed, and build/import/scaffold on **Windows (or a UE5 build node)** using a single portable manifest (`ueforge.toml`).
+[![CI](https://github.com/KebanFiru/euforge/actions/workflows/ci.yml/badge.svg)](https://github.com/KebanFiru/euforge/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/ueforge?include_prereleases)](https://pypi.org/project/ueforge/)
+[![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/KebanFiru/euforge/blob/main/LICENSE)
 
-> **Status & Honest Scope (`v0.4.0a0`):**
-> - Asset discovery, SHA-256 incremental caching, `.blend` / `bpy` / `.fbx` / `.glb` / audio (`.wav`/`.ogg`/`.flac`/`.aiff`) workflows, and `ueforge test` are verified via cross-platform unit tests & CI.
-> - **`scaffold-ue5`** (Data-Only Blueprints, Enhanced Input, MPC/MI/HLSL Materials, AnimMontages, Multi-Layer AnimBlueprints, SoundAttenuations, DataAssets) and **`build-cpp`** are **alpha / mock-verified** — live Windows `UnrealEditor-Cmd.exe` verification on UE 5.4/5.5 is in progress.
-> - **Intentionally out of scope:** Blueprint **Event Graph node wiring** and **AnimBP state machines** (UE5 Python does not reliably support graph wiring; keep gameplay logic in C++ and Blueprints as data-only shells).
+One manifest (`ueforge.toml`) describes your source art, how it is imported, and which editor assets
+must exist. ueforge builds only what changed, generates the Unreal editor scripts, and tells you what
+is broken while you are still on a machine without the engine.
 
----
+- **No runtime dependencies.** Python 3.11+ standard library only.
+- **Split workflow.** Author on Linux, macOS or CI; import and compile on a UE5 machine.
+- **Incremental.** SHA-256 over sources, shared dependencies, profiles and exports.
 
-## Features
-
-- **Five asset workflows (`[[rules]]`):**
-  - `blend_glob` — Artist-authored `.blend` files exported headlessly via built-in `_blend_export_helper.py`.
-  - `script_glob` — Procedural Blender Python (`bpy`) generator scripts (`generate_*.py`).
-  - `fbx_glob` — Raw `.fbx` files imported incrementally without launching Blender.
-  - `gltf_glob` — Raw `.gltf` / `.glb` files imported via UE5 Interchange (`InterchangeManager`) without launching Blender.
-  - `audio_glob` — Pre-authored or procedural `.wav`/`.ogg`/`.flac`/`.aiff` audio imported with `[profiles.audio]` (`SoundWave` volume/looping/compression/attenuation/sound_class).
-- **Two-pass animation import (`[profiles.animation]`):** Imports meshes/skeletal meshes first so `USkeleton` assets exist on disk, then imports animation-only FBX clips bound to `skeleton_path`.
-- **Watch mode (`ueforge watch`):** Pure-stdlib polling watcher with debounce that rebuilds only changed `.blend`/script targets and optionally refreshes/runs UE5 import.
-- **Declarative UE5 `.uasset` scaffolding (`ueforge scaffold-ue5`):**
-  - `[[materials]]` — Material Parameter Collections (`mpc`), Custom HLSL Materials (`custom_hlsl`), and Material Instances (`material_instance`).
-  - `[[enhanced_input]]` — `InputAction` (`Boolean`, `Axis1D`, `Axis2D`, `Axis3D`) + `InputMappingContext` key bindings.
-  - `[[blueprints]]` — Data-Only Blueprints from C++ parent classes with CDO property defaults (automatically loads `/Game/...` asset references).
-  - `[[anim_montages]]` — `UAnimMontage` assets bound to target skeleton, sequence, slot name, and blend in/out times.
-  - `[[anim_blueprints]]` — Multi-layer `UAnimBlueprint` shells bound to a C++ `AnimInstance` parent class, target skeleton, registered slot names, and `AnimationLayerConfigs` metadata.
-  - `[[sound_attenuations]]` — Spatial `USoundAttenuation` presets (`inner_radius`, `falloff_distance`, `spatialize`).
-  - `[[data_assets]]` — Custom `UDataAsset` instances with recursive `/Game/...` asset reference resolution (e.g. `EventCues` maps).
-- **C++ compilation wrapper (`ueforge build-cpp`):** Cross-platform `UnrealBuildTool` (`Build.bat` / `Build.sh`) launcher driven by `[cpp_build]`.
-- **Incremental SHA-256 caching (`.ueforge/state.json`):** Rebuilds only `DIRTY` targets when source files, `shared_deps`, profiles, or exports change.
-- **Declarative test runner (`ueforge test`):** Runs `[[tests]]` hooks (e.g. CMake + CTest C++ core tests) with `--filter` and `--dry-run`.
-
----
-
-## Quick Start
+## Install
 
 ```bash
-# Install from PyPI (use --pre while in alpha)
-pip install --pre ueforge
-# Or install from source:
-pip install -e .
-
-ueforge doctor                     # Inspect python, git, blender, UnrealEditor-Cmd, UBT, cmake, ctest
-ueforge init                       # Scaffold a starter ueforge.toml
-ueforge verify                     # Validate rules, profiles, materials, inputs, and blueprints
-ueforge plan                       # Compute incremental SHA-256 plan (.ueforge/plan.json)
-ueforge test                       # Run [[tests]] hooks (e.g. CMake/CTest)
-
-ueforge build-assets --dry-run     # Preview dirty Blender builds
-ueforge build-assets               # Export dirty .blend / bpy assets to FBX
-ueforge watch                      # Watch .blend/script/glTF files and rebuild on save
-ueforge watch --sync-ue5           # Watch, export via Blender, and import into UE5
-ueforge build-cpp --dry-run        # Preview UnrealBuildTool command
-ueforge build-cpp                  # Compile UE5 C++ target
-
-ueforge sync-ue5 --emit-only       # Emit portable FBX import script (no UE5 required)
-ueforge sync-ue5                   # Import assets headlessly via UnrealEditor-Cmd
-
-ueforge scaffold-ue5 --emit-only   # Emit portable Data-Only BP / Input / Material script
-ueforge scaffold-ue5               # Create/update .uasset scaffolds headlessly via UnrealEditor-Cmd
+pip install --pre ueforge        # alpha releases
+ueforge doctor                   # shows which tools were found
 ```
 
----
+| Tool | Needed for |
+| --- | --- |
+| Python 3.11+ | everything |
+| Blender | `build-assets`, the model and walk checks |
+| Unreal Engine 5 | `sync-ue5`, `scaffold-ue5`, `build-cpp` |
 
-## Manifest Example (`ueforge.toml`)
+Tools are found on `PATH` and in default install folders, or set `UEFORGE_BLENDER`,
+`UEFORGE_UNREAL_EDITOR_CMD`, `UEFORGE_BUILD_TOOL` or `UE_ROOT`.
+
+## Quick start
+
+```bash
+ueforge init            # starter ueforge.toml
+ueforge verify          # validate the manifest
+ueforge build-assets    # .blend / bpy scripts -> FBX (changed targets only)
+ueforge preflight       # find broken content without Unreal
+ueforge sync-ue5        # import into the project
+ueforge scaffold-ue5    # create editor assets
+```
+
+## Preflight
+
+`preflight` catches mistakes that otherwise show up only after an import, when you press Play.
+
+| Check | What it reports | Needs |
+| --- | --- | --- |
+| `references` | `/Game/...` and `/Script/...` paths your C++ asks for that nothing produces | Python |
+| `scaffold` | Unknown data-asset keys and fields, AnimBlueprints that will be empty shells | Python |
+| `models` | Collision meshes Unreal would ignore, static animations, unknown bones, socket names the code uses that the import will not create | Blender |
+| `walk` | Places a character capsule cannot reach on foot: steep ramps, low openings, gaps | Blender |
+
+```bash
+ueforge preflight                       # all checks; exit 1 on errors
+ueforge preflight --only references     # one check (repeatable)
+ueforge preflight --strict --json       # for CI
+```
+
+Example output:
+
+```text
+  [ERROR  ] references /Game/Audio/SFX/SFX_Bell: nothing in the manifest produces this asset (Source/Game/Bell.cpp:41)
+  [ERROR  ] walk       SM_Ship:hold: cannot be reached on foot (step 45 cm, slope 44.8 deg)
+  [WARNING] models     Socket_Weapon_R: only an empty on skeletal mesh SK_Hero: Unreal does not import it as a socket, ...
+  [WARNING] scaffold   ABP_Hero: AnimBlueprint is created as an empty shell: ...
+ueforge preflight - 2 error(s), 2 warning(s), 0 note(s)
+```
+
+Configure it in the manifest (every key is optional):
+
+```toml
+[preflight]
+source_dirs = ["Source"]                     # default: Source/ next to the .uproject
+script_globs = ["Scripts/*.py"]              # other files that mention /Game/ paths
+external_assets = ["/Game/Maps/*"]           # made by hand or by your own scripts
+required_assets = ["/Game/UI/WBP_Hud"]       # must exist although no literal mentions them
+ignore = ["/Game/Developers/*"]
+require_collision = ["SM_Ship*"]             # meshes that must carry UCX_ collision
+
+[[preflight.walk]]
+mesh = "SM_Ship"                             # an exported FBX, by name
+start = [200, 0, 95]                         # Unreal centimetres, mesh space
+goals = [{ name = "hold", point = [0, 100, -135] }]
+radius = 34                                  # capsule; defaults follow CharacterMovement
+height = 176
+step_height = 45
+max_slope_deg = 44.76
+```
+
+**What it cannot tell you:** wrong Unreal API use, import behaviour, shaders, physics or looks.
+The walk check is a grid approximation over one mesh's collision: it ignores other actors, jumping,
+crouching and swimming. Passing preflight does not replace a run in the editor.
+
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `init` | Write a starter manifest |
+| `doctor` | Report detected tools |
+| `verify` | Validate the manifest |
+| `plan` | Compute the incremental plan (`.ueforge/plan.json`) |
+| `build-assets` | Export changed Blender targets (`--dry-run`, `--force`, `--filter`) |
+| `preflight` | Engine-free content checks |
+| `watch` | Rebuild on save, optionally `--sync-ue5` |
+| `sync-ue5` | Generate and run the import script (`--emit-only`, `--strict`) |
+| `scaffold-ue5` | Generate and run the scaffold script (`--emit-only`, `--strict`) |
+| `build-cpp` | Call UnrealBuildTool |
+| `test` | Run `[[tests]]` hooks |
+
+`-f path/to/ueforge.toml` selects a manifest.
+
+## Manifest
 
 ```toml
 [project]
-name = "PirateGame"
-uproject = "ue5/PirateGame.uproject"
-shared_deps = ["agents/assets/_blender_utils.py"]
-
-[cpp_build]
-target = "PirateGameEditor"
-platform = "Win64"
-configuration = "Development"
+name = "MyGame"
+uproject = "MyGame.uproject"
+shared_deps = ["art/_common.py"]     # changing these rebuilds Blender targets
 
 [[rules]]
-name = "props_blend"
-blend_glob = "art/props/*.blend"
-ue5_dest = "/Game/Assets/Props/{asset_name_pascal}"
-profile = "static_mesh"
-
-[[rules]]
-name = "vendor_gltf"
-gltf_glob = "art/gltf/*.glb"
-ue5_dest = "/Game/Assets/Gltf/{asset_name_pascal}"
-profile = "static_mesh"
+name = "props"
+blend_glob = "art/props/*.blend"     # or script_glob / fbx_glob / gltf_glob / audio_glob
+ue5_dest = "/Game/Props/{asset_name_pascal}"
+profile = "static_mesh"              # static_mesh, skeletal_mesh, animation, audio, chaos_source
 
 [[materials]]
 name = "MPC_Ocean"
 dest = "/Game/Materials"
-kind = "mpc"
-scalar_params = { ServerOceanTime = 0.0 }
-
-[[materials]]
-name = "MI_Team_Red"
-dest = "/Game/Materials"
-kind = "material_instance"
-parent = "/Game/Materials/M_TeamBase"
-vector_params = { TintColor = [0.78, 0.20, 0.16, 1.0] }
+kind = "mpc"                         # mpc, material_instance, custom_hlsl
+scalar_params = { OceanTime = 0.0 }
 
 [[enhanced_input]]
 context_name = "IMC_Default"
 dest = "/Game/Input"
-actions = [
-    { name = "IA_Move", value_type = "Axis2D", keys = ["W", "S", "A", "D"] },
-    { name = "IA_Jump", value_type = "Boolean", keys = ["SpaceBar"] },
-]
+actions = [{ name = "IA_Jump", value_type = "Boolean", keys = ["SpaceBar"] }]
 
 [[blueprints]]
-name = "BP_Brigantine"
+name = "BP_Ship"
 dest = "/Game/Blueprints"
-parent_class = "/Script/PirateGame.ShipPawn"
+parent_class = "/Script/MyGame.ShipPawn"
 properties = { TeamId = 0 }
 
+[[data_assets]]
+name = "DA_Audio"
+dest = "/Game/Audio"
+asset_class = "/Script/MyGame.AudioTable"
+[data_assets.properties.Cues]        # TMap<EMyEvent, FMyCue>, types read from your headers
+Splash = { Sound = "/Game/Audio/SFX_Splash", Volume = 0.9 }
+
 [[tests]]
-name = "core_cpp"
-command = "cmake -S tests -B tests/build && cmake --build tests/build && ctest --test-dir tests/build --output-on-failure"
+name = "core"
+command = "cmake -S tests -B build && cmake --build build && ctest --test-dir build"
 ```
 
----
+Also available: `[[anim_montages]]`, `[[anim_blueprints]]`, `[[sound_attenuations]]`, `[cpp_build]`
+and `[profiles.<name>]` overrides.
 
-## Architecture (SOLID Layered Design)
+## Running in the editor
 
-```text
-src/ueforge/
-├── domain/          # Pure models & profiles (no IO / subprocess)
-├── core/            # ISP Protocols & OCP/LSP SourceHandlerRegistry
-├── manifest/        # Loader (Toml/Json parsers), TargetResolver, ManifestValidator
-├── planning/        # SHA-256 hasher, JsonFileStateStore, IncrementalPlanner
-├── infrastructure/  # SubprocessExecutor & SystemToolchainLocator (single source of truth)
-├── runners/         # BlenderAssetBuilder, CppBuildService, TestRunnerService,
-│                    # UE5ImportService, UE5ScaffoldService, WatchService
-└── cli/             # ServiceContainer (Composition Root) & thin argparse router
-```
+Generated scripts are written to `.ueforge/` and use paths relative to the `.uproject`.
+`sync-ue5` and `scaffold-ue5` run them through `UnrealEditor-Cmd` and read back
+`Saved/ueforge/*_report.json`: a failed import, a missing asset or a script that never finished makes
+the command fail. Properties that editor Python refuses to set are printed as warnings
+(`--strict` turns them into failures).
 
-## Running Tests & CI
+Run `sync-ue5` first (skeletons), then `scaffold-ue5`, then `sync-ue5` again if your audio profile
+references a sound attenuation or class that scaffolding creates.
+
+## Status and limitations
+
+**Alpha.** Manifest handling, caching, building and preflight are covered by tests on Linux and
+Windows. The generated editor scripts are tested against simulated `unreal` modules, **not yet
+verified against a live engine**.
+
+- Editor Python cannot wire Blueprint Event Graphs, AnimGraphs or state machines; keep that logic in
+  C++ or wire it by hand.
+- Montage looping, and in some engine versions slot assignment, must be set in the editor.
+- Custom HLSL receives `WorldPos` as a large-world-coordinate value; convert it with `LWCToFloat()`.
+
+## Development
 
 ```bash
-PYTHONPATH=src python3 -m unittest discover -s tests -v
+pip install -e .
+python -m unittest discover -s tests -v
 ```
 
-CI runs across **Ubuntu & Windows × Python 3.11, 3.12, 3.13** via [.github/workflows/ci.yml](.github/workflows/ci.yml).
-Releases publish automatically to **PyPI** (and manually to **TestPyPI** via `workflow_dispatch`) using OIDC Trusted Publishing in [.github/workflows/publish.yml](.github/workflows/publish.yml) when a `v*` tag is pushed.
+Layout: `domain/` models, `core/` protocols and source handlers, `manifest/`, `planning/`,
+`preflight/`, `runners/`, `infrastructure/` (processes and tool lookup) and `cli/` (composition
+root). Releases are published to PyPI when a `v*` tag is pushed.
+
+See the [changelog](https://github.com/KebanFiru/euforge/blob/main/CHANGELOG.md).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](https://github.com/KebanFiru/euforge/blob/main/LICENSE).

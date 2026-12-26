@@ -12,6 +12,7 @@ from ueforge.manifest.resolver import TargetResolver
 from ueforge.manifest.validator import ManifestValidator
 from ueforge.planning.planner import IncrementalPlanner
 from ueforge.planning.state_store import JsonFileStateStore
+from ueforge.preflight.service import PreflightService
 from ueforge.runners.blender_builder import BlenderAssetBuilder
 from ueforge.runners.cpp_builder import CppBuildService
 from ueforge.runners.test_runner import TestRunnerService
@@ -34,6 +35,7 @@ class ServiceContainer:
     ue5_importer: UE5ImportService
     ue5_scaffolder: UE5ScaffoldService
     watcher: WatchService
+    preflight: PreflightService
 
 
 def create_default_container() -> ServiceContainer:
@@ -63,4 +65,5 @@ def create_default_container() -> ServiceContainer:
         ue5_importer=ue5_importer,
         ue5_scaffolder=UE5ScaffoldService(executor, toolchain),
         watcher=WatchService(loader, resolver, planner, blender_builder, ue5_importer),
+        preflight=PreflightService(executor, toolchain),
     )

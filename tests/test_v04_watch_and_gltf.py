@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 from typing import List, Optional, Sequence
 
+from editor_basics import ImportedTask, add_editor_basics
 from ueforge.cli import build_parser, create_default_container
 from ueforge.core import create_default_source_registry
 from ueforge.domain.models import ToolStatus
@@ -64,7 +65,7 @@ def _make_base_mock_unreal(imported_tasks: list, saved_dirs: list, with_intercha
             self.static_mesh_import_data = FakeImportData()
             self.skeletal_mesh_import_data = FakeImportData()
 
-    class FakeTask:
+    class FakeTask(ImportedTask):
         pass
 
     unreal_mod = types.ModuleType("unreal")
@@ -164,6 +165,7 @@ profile = "static_mesh"
             imported_tasks, saved_dirs, ic_calls = [], [], []
             unreal_ic = _make_base_mock_unreal(imported_tasks, saved_dirs, True, ic_calls)
             old = sys.modules.get("unreal")
+            add_editor_basics(unreal_ic, root)
             sys.modules["unreal"] = unreal_ic
             try:
                 runpy.run_path(str(out_script), run_name="__main__")
@@ -189,6 +191,7 @@ profile = "static_mesh"
             imported_tasks2, saved_dirs2, ic_calls2 = [], [], []
             unreal_fb = _make_base_mock_unreal(imported_tasks2, saved_dirs2, False, ic_calls2)
             old = sys.modules.get("unreal")
+            add_editor_basics(unreal_fb, root)
             sys.modules["unreal"] = unreal_fb
             try:
                 runpy.run_path(str(out_script), run_name="__main__")

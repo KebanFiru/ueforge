@@ -6,6 +6,7 @@ import types
 import unittest
 from pathlib import Path
 
+from editor_basics import ImportedTask, add_editor_basics
 from ueforge.cli import create_default_container, main
 from ueforge.manifest import load_manifest, validate_manifest
 
@@ -171,6 +172,7 @@ properties = { TeamId = 1, HullRef = "/Game/Materials/MI_Team_Red" }
             unreal_mod.log = lambda msg: None
 
             old = sys.modules.get("unreal")
+            add_editor_basics(unreal_mod, root)
             sys.modules["unreal"] = unreal_mod
             try:
                 runpy.run_path(str(out_script), run_name="__main__")

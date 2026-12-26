@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import asdict
 from pathlib import Path
 from typing import List, Optional
 
@@ -12,6 +13,7 @@ from ueforge import __version__
 from ueforge.cli.container import ServiceContainer, create_default_container
 from ueforge.manifest.loader import find_manifest
 from ueforge.planning.planner import save_plan
+from ueforge.preflight import CHECK_NAMES, ERROR, INFO, WARNING
 
 
 INIT_TEMPLATE = '''[project]
@@ -109,6 +111,20 @@ def _cmd_verify(container: ServiceContainer, args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_preflight(container: ServiceContainer, args: argparse.Namespace) -> int:
+    manifest, plan = _load_manifest_and_plan(container, args)
+    checks = args.only or list(CHECK_NAMES)
+    findings = container.preflight.run(manifest, plan, checks=checks, blender_bin=args.blender)
+    counts = {level: sum(1 for f in findings if f.severity == level) for level in (ERROR, WARNING, INFO)}
+    if args.json:
+        print(json.dumps({"counts": counts, "findings": [asdict(f) for f in findings]}, indent=2))
+    else:
+        for finding in findings:
+            print(f"  [{finding.severity.upper():<7}] {finding.check:<10} {finding.subject}: {finding.message}")
+        print(f"ueforge preflight - {counts[ERROR]} error(s), {counts[WARNING]} warning(s), {counts[INFO]} note(s)")
+    return 1 if counts[ERROR] or (args.strict and counts[WARNING]) else 0
+
+
 def _cmd_build_assets(container: ServiceContainer, args: argparse.Namespace) -> int:
     _, plan = _load_manifest_and_plan(container, args, force=args.force, name_filter=args.filter or "")
     save_plan(Path(plan.root), plan)
@@ -132,6 +148,7 @@ def _cmd_sync_ue5(container: ServiceContainer, args: argparse.Namespace) -> int:
             output_path=output,
             unreal_cmd=args.unreal_cmd,
             include_missing=args.include_missing or args.emit_only,
+            strict=args.strict,
         )
     except RuntimeError as exc:
         print(f"[ueforge] Error: {exc}", file=sys.stderr)
@@ -143,6 +160,8 @@ def _cmd_test(container: ServiceContainer, args: argparse.Namespace) -> int:
     explicit = Path(args.manifest) if getattr(args, "manifest", None) else None
     manifest = container.loader.load(find_manifest(Path.cwd(), explicit))
     summary = container.test_runner.run(manifest, name_filter=args.filter or "", dry_run=args.dry_run)
+    if args.filter and not summary.results:
+        return 1  # A mistyped filter must not look like a passing run
     return 1 if summary.failed > 0 else 0
 
 
@@ -162,6 +181,7 @@ def _cmd_scaffold_ue5(container: ServiceContainer, args: argparse.Namespace) -> 
             emit_only=args.emit_only,
             output_path=output,
             unreal_cmd=args.unreal_cmd,
+            strict=args.strict,
         )
     except RuntimeError as exc:
         print(f"[ueforge] Error: {exc}", file=sys.stderr)
@@ -232,6 +252,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_ver = sub.add_parser("verify", help="Validate manifest rules, profiles, scaffolding, and target paths.")
     p_ver.set_defaults(handler=_cmd_verify)
 
+    p_pre = sub.add_parser("preflight", help="Check references, scaffolding, models and walkability without Unreal.")
+    p_pre.add_argument("--only", action="append", choices=CHECK_NAMES, help="Run only this check (repeatable)")
+    p_pre.add_argument("--blender", help="Explicit Blender executable path")
+    p_pre.add_argument("--strict", action="store_true", help="Exit non-zero on warnings too")
+    p_pre.add_argument("--json", action="store_true", help="Print findings as JSON")
+    p_pre.set_defaults(handler=_cmd_preflight)
+
     p_bld = sub.add_parser("build-assets", help="Run Blender headless for dirty targets only.")
     p_bld.add_argument("--dry-run", action="store_true", help="Print Blender commands without executing")
     p_bld.add_argument("--force", action="store_true", help="Rebuild all targets")
@@ -246,6 +273,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_sync.add_argument("--force", action="store_true", help="Mark all targets dirty")
     p_sync.add_argument("--filter", help="Substring filter")
     p_sync.add_argument("--unreal-cmd", help="Explicit UnrealEditor-Cmd path")
+    p_sync.add_argument("--strict", action="store_true", help="Treat editor warnings as failures")
     p_sync.set_defaults(handler=_cmd_sync_ue5)
 
     p_tst = sub.add_parser("test", help="Run [[tests]] hooks declared in ueforge.toml.")
@@ -257,6 +285,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_scaf.add_argument("--emit-only", action="store_true", help="Only emit script (no UE5 required)")
     p_scaf.add_argument("--output", help="Custom output path for generated UE5 scaffold script")
     p_scaf.add_argument("--unreal-cmd", help="Explicit UnrealEditor-Cmd path")
+    p_scaf.add_argument("--strict", action="store_true", help="Treat editor warnings as failures")
     p_scaf.set_defaults(handler=_cmd_scaffold_ue5)
 
     p_cpp = sub.add_parser("build-cpp", help="Compile UE5 C++ target via UnrealBuildTool (Build.bat/Build.sh).")
@@ -286,4 +315,8 @@ def main(argv: Optional[List[str]] = None, container: Optional[ServiceContainer]
     parser = build_parser()
     args = parser.parse_args(argv)
     services = container or create_default_container()
-    return args.handler(services, args)
+    try:
+        return args.handler(services, args)
+    except (FileNotFoundError, ValueError) as exc:  # Missing or malformed manifest (TOML errors are ValueError)
+        print(f"[ueforge] Error: {exc}", file=sys.stderr)
+        return 2

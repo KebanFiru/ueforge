@@ -119,6 +119,7 @@ class IncrementalPlanner:
                     exports_hash=exports_hash,
                     status=status,
                     reason=reason,
+                    export_glob=t.export_glob,
                 )
             )
 

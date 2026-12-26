@@ -10,6 +10,7 @@ from typing import Any, Dict
 CACHE_DIR_NAME = ".ueforge"
 STATE_FILE_NAME = "state.json"
 PLAN_FILE_NAME = "plan.json"
+SCHEMA_VERSION = 3
 
 
 def get_cache_dir(root: Path) -> Path:
@@ -22,7 +23,7 @@ class JsonFileStateStore:
         if not state_path.exists():
             return {}
         data = json.loads(state_path.read_text(encoding="utf-8"))
-        if isinstance(data, dict):
+        if isinstance(data, dict) and data.get("schema_version") == SCHEMA_VERSION:
             return data.get("targets", {})
         return {}
 
@@ -30,6 +31,6 @@ class JsonFileStateStore:
         cache_dir = get_cache_dir(root)
         cache_dir.mkdir(parents=True, exist_ok=True)
         state_path = cache_dir / STATE_FILE_NAME
-        payload = {"schema_version": 2, "targets": targets_state}
+        payload = {"schema_version": SCHEMA_VERSION, "targets": targets_state}
         state_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         return state_path

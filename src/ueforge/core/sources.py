@@ -30,7 +30,7 @@ class PythonScriptSourceHandler:
         return sorted(p.resolve() for p in asset_dir.glob(target.export_glob) if p.is_file())
 
     def build_command(self, tool_bin: str, target: PlannedTarget) -> Optional[List[str]]:
-        return [tool_bin, "--background", "--python", target.source_abs]
+        return [tool_bin, "--background", "--python-exit-code", "1", "--python", target.source_abs]
 
 
 class BlendFileSourceHandler:
@@ -54,6 +54,8 @@ class BlendFileSourceHandler:
             tool_bin,
             "--background",
             target.source_abs,
+            "--python-exit-code",
+            "1",
             "--python",
             str(BLEND_EXPORT_HELPER),
             "--",

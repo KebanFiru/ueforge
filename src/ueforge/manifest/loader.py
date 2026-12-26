@@ -108,6 +108,14 @@ class ManifestLoader:
         sound_attenuations = self._parse_sound_attenuations(data.get("sound_attenuations", []))
         data_assets = self._parse_data_assets(data.get("data_assets", []))
 
+        preflight = data.get("preflight", {})
+        if not isinstance(preflight, dict):
+            raise ValueError("[preflight] section must be a table/object")
+        for idx, entry in enumerate(preflight.get("walk", [])):
+            for req in ("mesh", "start"):
+                if req not in entry:
+                    raise ValueError(f"preflight.walk[{idx}] missing required key '{req}'")
+
         return Manifest(
             root=resolved.parent,
             manifest_path=resolved,
@@ -126,6 +134,7 @@ class ManifestLoader:
             anim_blueprints=anim_blueprints,
             sound_attenuations=sound_attenuations,
             data_assets=data_assets,
+            preflight=preflight,
         )
 
     def _parse_profiles(self, raw: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:

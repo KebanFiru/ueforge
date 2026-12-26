@@ -69,6 +69,9 @@ class BlenderAssetBuilder:
 
             print(f"[ueforge] Building ({target.source_kind}) {target.target_id} ...")
             rc = self._executor.run(cmd, cwd=root)
+            if rc == 0 and not self._sources.get_by_kind(target.source_kind).discover_exports(target):
+                print(f"[ueforge] No export appeared for {target.target_id}")
+                rc = 1
             if rc != 0:
                 result.failed.append(target.target_id)
                 print(f"[ueforge] FAILED ({rc}): {target.target_id}")
@@ -76,9 +79,7 @@ class BlenderAssetBuilder:
                 entry = dict(state.get(target.target_id, {}))
                 entry["last_blender_input_hash"] = target.input_hash
                 state[target.target_id] = entry
+                self._state.save(root, state)  # An interrupted build keeps what it finished
                 result.built += 1
-
-        if not dry_run:
-            self._state.save(root, state)
 
         return result

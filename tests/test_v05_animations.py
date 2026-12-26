@@ -9,6 +9,7 @@ import types
 import unittest
 from pathlib import Path
 
+from editor_basics import ImportedTask, add_editor_basics
 from ueforge.manifest.loader import ManifestLoader
 from ueforge.manifest.resolver import TargetResolver
 from ueforge.manifest.validator import ManifestValidator
@@ -127,7 +128,7 @@ priority = 20
                         animation_length=0,
                     )
 
-            class FakeTask:
+            class FakeTask(ImportedTask):
                 pass
 
             def import_tasks(tasks):
@@ -156,6 +157,7 @@ priority = 20
             fake_unreal.log_warning = lambda msg: None
 
             old_unreal = sys.modules.get("unreal")
+            add_editor_basics(fake_unreal, root)
             sys.modules["unreal"] = fake_unreal
             try:
                 ns = runpy.run_path(str(script_file), run_name="test_import")
@@ -254,6 +256,7 @@ layers = [
             fake_unreal.log = lambda msg: None
 
             old_unreal = sys.modules.get("unreal")
+            add_editor_basics(fake_unreal, root)
             sys.modules["unreal"] = fake_unreal
             try:
                 ns = runpy.run_path(str(script_file), run_name="test_scaffold")

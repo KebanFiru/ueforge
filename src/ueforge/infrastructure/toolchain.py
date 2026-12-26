@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -12,10 +13,25 @@ from typing import List, Optional
 from ueforge.domain.models import ToolStatus
 
 
+def _version_key(path: Path) -> tuple:
+    """Sort `UE_5.10` above `UE_5.8` and `Blender 4.10` above `Blender 4.9`."""
+    return tuple(int(n) for n in re.findall(r"\d+", path.as_posix()))
+
+
+def _from_env(name: str) -> Optional[str]:
+    value = os.environ.get(name)
+    if not value:
+        return None
+    if Path(value).exists():
+        return value
+    print(f"[ueforge] Warning: {name} points to a missing file and is ignored: {value}", file=sys.stderr)
+    return None
+
+
 class SystemToolchainLocator:
     def find_blender(self) -> Optional[str]:
-        env_override = os.environ.get("UEFORGE_BLENDER")
-        if env_override and Path(env_override).exists():
+        env_override = _from_env("UEFORGE_BLENDER")
+        if env_override:
             return env_override
 
         found = shutil.which("blender") or shutil.which("blender.exe")
@@ -25,13 +41,13 @@ class SystemToolchainLocator:
         if platform.system() == "Windows":
             base = Path("C:/Program Files/Blender Foundation")
             if base.exists():
-                for cand in sorted(base.glob("Blender */blender.exe"), reverse=True):
+                for cand in sorted(base.glob("Blender */blender.exe"), key=_version_key, reverse=True):
                     return str(cand)
         return None
 
     def find_unreal_editor_cmd(self) -> Optional[str]:
-        env_override = os.environ.get("UEFORGE_UNREAL_EDITOR_CMD")
-        if env_override and Path(env_override).exists():
+        env_override = _from_env("UEFORGE_UNREAL_EDITOR_CMD")
+        if env_override:
             return env_override
 
         for exe in ("UnrealEditor-Cmd", "UnrealEditor-Cmd.exe"):
@@ -53,15 +69,15 @@ class SystemToolchainLocator:
         if platform.system() == "Windows":
             epic_dir = Path("C:/Program Files/Epic Games")
             if epic_dir.exists():
-                for child in sorted(epic_dir.glob("UE_5*"), reverse=True):
+                for child in sorted(epic_dir.glob("UE_5*"), key=_version_key, reverse=True):
                     cand = child / "Engine/Binaries/Win64/UnrealEditor-Cmd.exe"
                     if cand.exists():
                         return str(cand)
         return None
 
     def find_unreal_build_tool(self) -> Optional[str]:
-        env_override = os.environ.get("UEFORGE_BUILD_TOOL")
-        if env_override and Path(env_override).exists():
+        env_override = _from_env("UEFORGE_BUILD_TOOL")
+        if env_override:
             return env_override
 
         ue_root = os.environ.get("UE_ROOT")
@@ -78,7 +94,7 @@ class SystemToolchainLocator:
         if platform.system() == "Windows":
             epic_dir = Path("C:/Program Files/Epic Games")
             if epic_dir.exists():
-                for child in sorted(epic_dir.glob("UE_5*"), reverse=True):
+                for child in sorted(epic_dir.glob("UE_5*"), key=_version_key, reverse=True):
                     cand = child / "Engine/Build/BatchFiles/Build.bat"
                     if cand.exists():
                         return str(cand)

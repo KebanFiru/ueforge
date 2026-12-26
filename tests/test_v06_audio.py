@@ -9,6 +9,7 @@ import types
 import unittest
 from pathlib import Path
 
+from editor_basics import ImportedTask, add_editor_basics
 from ueforge.manifest.loader import ManifestLoader
 from ueforge.manifest.resolver import TargetResolver
 from ueforge.manifest.validator import ManifestValidator
@@ -76,7 +77,7 @@ profile = "audio"
                 def set_editor_property(self, k, v):
                     self.props[k] = v
 
-            class FakeTask:
+            class FakeTask(ImportedTask):
                 pass
 
             def import_tasks(tasks):
@@ -99,6 +100,7 @@ profile = "audio"
             fake_unreal.log_warning = lambda msg: None
 
             old_unreal = sys.modules.get("unreal")
+            add_editor_basics(fake_unreal, root)
             sys.modules["unreal"] = fake_unreal
             try:
                 ns = runpy.run_path(str(script_file), run_name="test_audio_import")
@@ -193,6 +195,7 @@ properties = { EventCues = { CannonFire = { SoundAsset = "/Game/Audio/SFX/SFX_Ca
             fake_unreal.log = lambda msg: None
 
             old_unreal = sys.modules.get("unreal")
+            add_editor_basics(fake_unreal, root)
             sys.modules["unreal"] = fake_unreal
             try:
                 ns = runpy.run_path(str(script_file), run_name="test_audio_scaffold")

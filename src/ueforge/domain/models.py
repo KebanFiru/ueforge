@@ -158,6 +158,7 @@ class Manifest:
     anim_blueprints: List[AnimBlueprintSpec] = field(default_factory=list)
     sound_attenuations: List[SoundAttenuationSpec] = field(default_factory=list)
     data_assets: List[DataAssetSpec] = field(default_factory=list)
+    preflight: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -177,6 +178,16 @@ class PlannedTarget:
     exports_hash: str = "NO_EXPORTS"
     status: str = "DIRTY"  # DIRTY | UP_TO_DATE
     reason: str = "never_built"
+    export_glob: str = "export/*.fbx"
+
+    # SourceHandler.discover_exports accepts planned as well as resolved targets.
+    @property
+    def source_path(self) -> Path:
+        return Path(self.source_abs)
+
+    @property
+    def expected_export_path(self) -> Path:
+        return Path(self.expected_export_abs)
 
 
 @dataclass
