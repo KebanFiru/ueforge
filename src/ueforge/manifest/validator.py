@@ -54,6 +54,10 @@ class ManifestValidator:
                         f"skeleton_path starting with '/Game/' (got: {skel!r})"
                     )
 
+        for preview in manifest.previews:
+            if not (manifest.root / preview.script).is_file():
+                errors.append(f"Preview '{preview.name}' script does not exist: {preview.script}")
+
         for bp in manifest.blueprints:
             if not bp.dest.startswith("/Game/"):
                 errors.append(f"Blueprint '{bp.name}' dest must start with '/Game/': {bp.dest}")

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `ueforge preview`: draws scenes assembled by a project script (`[[preview]]`) in Blender, with the values the C++
+  code uses, and reports things that float, sink, reach too high or face the wrong way. `--ref` does the same for
+  a git commit. Assets are built inside `.ueforge/`, never next to their sources.
+- `UEFORGE_BLENDER` (and `--blender`) also accept a Python that has the `bpy` module.
+
 ## 0.6.0a0
 
 ### Added

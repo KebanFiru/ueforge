@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import List, Optional
 
 from ueforge.core.protocols import CommandExecutor, StateStore, ToolchainLocator
 from ueforge.core.sources import SourceHandlerRegistry
 from ueforge.domain.models import BuildAssetsResult, BuildPlan, PlannedTarget
+from ueforge.infrastructure.blender_command import blender_argv
 
 
 class BlenderAssetBuilder:
@@ -24,8 +26,8 @@ class BlenderAssetBuilder:
         self._sources = source_registry
 
     def build_command(self, blender_bin: str, target: PlannedTarget) -> Optional[List[str]]:
-        handler = self._sources.get_by_kind(target.source_kind)
-        return handler.build_command(blender_bin, target)
+        cmd = self._sources.get_by_kind(target.source_kind).build_command(blender_bin, target)
+        return [*blender_argv(cmd[0]), *cmd[1:]] if cmd and cmd[0] == blender_bin else cmd
 
     @staticmethod
     def _needs_build(target: PlannedTarget, built_hash: Optional[str]) -> bool:
@@ -41,7 +43,9 @@ class BlenderAssetBuilder:
         plan: BuildPlan,
         dry_run: bool = False,
         blender_bin: Optional[str] = None,
+        quiet_jobs: int = 0,
     ) -> BuildAssetsResult:
+        """`quiet_jobs`: run that many Blenders at once and show their output only when one fails."""
         result = BuildAssetsResult()
         root = Path(plan.root)
         state = self._state.load(root)
@@ -66,14 +70,28 @@ class BlenderAssetBuilder:
                 "set UEFORGE_BLENDER, or run with --dry-run."
             )
 
+        def run(entry: tuple[PlannedTarget, List[str]]) -> int:
+            if not quiet_jobs:
+                print(f"[ueforge] Building ({entry[0].source_kind}) {entry[0].target_id} ...")
+                return self._executor.run(entry[1], cwd=root)
+            code, output = self._executor.run_captured(entry[1], cwd=root)
+            if code != 0:
+                print("\n".join(output.strip().splitlines()[-12:]))
+            return code
+
+        if quiet_jobs and not dry_run:
+            pool = ThreadPoolExecutor(quiet_jobs)
+            codes = pool.map(run, commands)
+        else:
+            codes = map(run, commands)  # Lazy: a dry run never gets here
+
         for target, cmd in commands:
             if dry_run:
                 print(f"[DRY-RUN] {' '.join(cmd)}")
                 result.built += 1
                 continue
 
-            print(f"[ueforge] Building ({target.source_kind}) {target.target_id} ...")
-            rc = self._executor.run(cmd, cwd=root)
+            rc = next(codes)
             if rc == 0 and not self._sources.get_by_kind(target.source_kind).discover_exports(target):
                 print(f"[ueforge] No export appeared for {target.target_id}")
                 rc = 1

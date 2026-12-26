@@ -8,6 +8,7 @@ from typing import Dict, List, Optional
 from ueforge.core.sources import SourceHandlerRegistry, create_default_source_registry
 from ueforge.domain.models import AssetRule, Manifest, ResolvedTarget
 from ueforge.domain.profiles import to_pascal_case
+from ueforge.planning.state_store import CACHE_DIR_NAME
 
 
 class TargetResolver:
@@ -25,7 +26,9 @@ class TargetResolver:
             # Validate handler exists early
             self._sources.get_by_kind(rule.source_kind)
 
-            matches = sorted(p.resolve() for p in root.glob(rule.source_glob) if p.is_file())
+            # Relative to the root: the copy `ueforge preview` works in is itself a project inside a .ueforge folder.
+            matches = sorted(p.resolve() for p in root.glob(rule.source_glob)
+                             if p.is_file() and CACHE_DIR_NAME not in p.relative_to(root).parts)
             for source_path in matches:
                 prev = winners.get(source_path)
                 cand_key = (rule.priority, rule_idx)

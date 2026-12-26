@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 
 from ueforge.core.protocols import CommandExecutor
 from ueforge.domain.models import BuildPlan, Manifest, PlannedTarget
+from ueforge.infrastructure.blender_command import blender_argv
 from ueforge.planning.hasher import sha256_file, sha256_json
 from ueforge.planning.state_store import get_cache_dir
 from ueforge.preflight.references import _FORMAT
@@ -85,7 +86,7 @@ def check_models(
             request.write_text(
                 json.dumps({"inspect": new_models, "walks": [walks[i] for i in new_walks]}), encoding="utf-8")
             rc, output = executor.run_captured(  # Blender is chatty; keep stdout for the findings
-                [blender_bin, "--background", "--python-exit-code", "1", "--python", str(INSPECT_SCRIPT), "--",
+                [*blender_argv(blender_bin), "--background", "--python-exit-code", "1", "--python", str(INSPECT_SCRIPT), "--",
                  str(request), str(result)],
                 cwd=Path(plan.root),
             )

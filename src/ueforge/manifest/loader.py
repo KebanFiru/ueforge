@@ -21,6 +21,7 @@ from ueforge.domain.models import (
     InputActionSpec,
     Manifest,
     MaterialSpec,
+    PreviewScene,
     SoundAttenuationSpec,
     TestHook,
 )
@@ -135,6 +136,7 @@ class ManifestLoader:
             sound_attenuations=sound_attenuations,
             data_assets=data_assets,
             preflight=preflight,
+            previews=self._parse_previews(data.get("preview", [])),
         )
 
     def _parse_profiles(self, raw: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
@@ -146,6 +148,27 @@ class ManifestLoader:
             base.update(prof_cfg)
             merged[prof_name] = base
         return merged
+
+    def _parse_previews(self, raw: Any) -> List[PreviewScene]:
+        if not isinstance(raw, list):
+            raise ValueError("[[preview]] must be an array of tables")
+        previews: List[PreviewScene] = []
+        for idx, entry in enumerate(raw):
+            for req in ("name", "script"):
+                if req not in entry:
+                    raise ValueError(f"preview[{idx}] missing required key '{req}'")
+            for key in ("variants", "assets"):
+                if not isinstance(entry.get(key, []), list):
+                    raise ValueError(f"preview[{idx}] '{key}' must be a list")
+            name = str(entry["name"])
+            if any(p.name == name for p in previews):
+                raise ValueError(f"preview[{idx}] name '{name}' is used twice")
+            previews.append(PreviewScene(
+                name=name, script=str(entry["script"]), function=str(entry.get("function", name)),
+                variants=tuple(str(v) for v in entry.get("variants", [])),
+                assets=tuple(str(a) for a in entry.get("assets", ["*"])),
+            ))
+        return previews
 
     def _parse_rules(self, raw: Sequence[Any]) -> List[AssetRule]:
         rules: List[AssetRule] = []

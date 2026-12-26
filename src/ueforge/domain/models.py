@@ -139,6 +139,17 @@ class ResolvedTarget:
     deps: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class PreviewScene:
+    """`[[preview]]`: a function of a project script that assembles one scene (per variant)."""
+
+    name: str
+    script: str
+    function: str
+    variants: tuple[str, ...] = ()
+    assets: tuple[str, ...] = ("*",)
+
+
 @dataclass
 class Manifest:
     root: Path
@@ -159,6 +170,7 @@ class Manifest:
     sound_attenuations: List[SoundAttenuationSpec] = field(default_factory=list)
     data_assets: List[DataAssetSpec] = field(default_factory=list)
     preflight: Dict[str, Any] = field(default_factory=dict)
+    previews: List[PreviewScene] = field(default_factory=list)
 
 
 @dataclass

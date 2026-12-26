@@ -125,7 +125,7 @@ class SystemToolchainLocator:
                 name="blender",
                 found=blender is not None,
                 path=blender,
-                hint="Install Blender or set UEFORGE_BLENDER to enable `ueforge build-assets`.",
+                hint="Install Blender, or set UEFORGE_BLENDER to it or to a Python that has the bpy module.",
             ),
             ToolStatus(
                 name="UnrealEditor-Cmd",

@@ -126,6 +126,25 @@ def _cmd_preflight(container: ServiceContainer, args: argparse.Namespace) -> int
     return 1 if counts[ERROR] or (args.strict and counts[WARNING]) else 0
 
 
+def _cmd_preview(container: ServiceContainer, args: argparse.Namespace) -> int:
+    explicit = Path(args.manifest) if getattr(args, "manifest", None) else None
+    manifest = container.loader.load(find_manifest(Path.cwd(), explicit))
+    try:
+        result = container.preview.run(manifest, only=args.only, ref=args.ref or "", blender_bin=args.blender, force=args.force)
+    except RuntimeError as exc:
+        print(f"[ueforge] Error: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps({"images": result.images, "findings": [asdict(f) for f in result.findings]}, indent=2))
+    else:
+        for finding in result.findings:
+            print(f"  [{finding.severity.upper():<7}] {finding.check:<8} {finding.subject}: {finding.message}")
+        print(f"ueforge preview - {len(result.findings)} finding(s); scenes: {result.drawn} drawn, {result.unchanged} unchanged; "
+              f"assets rebuilt: {result.built}")
+        print(f"{result.folder}: {' '.join(Path(i).name for i in result.images)}")
+    return 1 if any(f.severity == ERROR for f in result.findings) else 0
+
+
 def _cmd_build_assets(container: ServiceContainer, args: argparse.Namespace) -> int:
     _, plan = _load_manifest_and_plan(container, args, force=args.force, name_filter=args.filter or "")
     save_plan(Path(plan.root), plan)
@@ -260,6 +279,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_pre.add_argument("--strict", action="store_true", help="Exit non-zero on warnings too")
     p_pre.add_argument("--json", action="store_true", help="Print findings as JSON")
     p_pre.set_defaults(handler=_cmd_preflight)
+
+    p_view = sub.add_parser("preview", help="Draw [[preview]] scenes in Blender and check their placement without Unreal.")
+    p_view.add_argument("--only", action="append", metavar="TEXT", help="Only scenes whose name contains this (repeatable)")
+    p_view.add_argument("--ref", help="Use the art and C++ of a git commit instead of the working tree")
+    p_view.add_argument("--blender", help="Explicit Blender path, or a Python that has the bpy module")
+    p_view.add_argument("--force", action="store_true", help="Draw unchanged scenes too")
+    p_view.add_argument("--json", action="store_true", help="Print images and findings as JSON")
+    p_view.set_defaults(handler=_cmd_preview)
 
     p_bld = sub.add_parser("build-assets", help="Run Blender headless for dirty targets only.")
     p_bld.add_argument("--dry-run", action="store_true", help="Print Blender commands without executing")
