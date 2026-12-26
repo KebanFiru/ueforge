@@ -199,7 +199,7 @@ class TestScriptedEditor(unittest.TestCase):
             fake.EditorAssetLibrary = types.SimpleNamespace(
                 does_asset_exist=lambda path: False,
                 load_asset=lambda path: boom if path == "/Game/Audio/boom" else None,
-                save_directory=lambda *a, **k: None,
+                save_asset=lambda *a, **k: None,
             )
             fake.AssetToolsHelpers = types.SimpleNamespace(get_asset_tools=lambda: types.SimpleNamespace(
                 create_asset=lambda name, dest, cls, factory: created.setdefault(name, cls())))

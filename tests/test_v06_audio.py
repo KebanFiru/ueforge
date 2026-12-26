@@ -185,7 +185,7 @@ properties = { EventCues = { CannonFire = { SoundAsset = "/Game/Audio/SFX/SFX_Ca
             fake_unreal.EditorAssetLibrary = types.SimpleNamespace(
                 does_asset_exist=lambda p: False,
                 load_asset=lambda p: fake_sound if p == "/Game/Audio/SFX/SFX_CannonFire" else None,
-                save_directory=lambda *a, **kw: None,
+                save_asset=lambda *a, **kw: None,
             )
             fake_unreal.AssetToolsHelpers = types.SimpleNamespace(
                 get_asset_tools=lambda: types.SimpleNamespace(

@@ -6,6 +6,7 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.parse import unquote
 
 from ueforge.core.protocols import StateStore
 from ueforge.core.sources import SourceHandlerRegistry, create_default_source_registry
@@ -20,6 +21,23 @@ def save_plan(root: Path, plan: BuildPlan) -> Path:
     plan_path = cache_dir / PLAN_FILE_NAME
     plan_path.write_text(json.dumps(asdict(plan), indent=2) + "\n", encoding="utf-8")
     return plan_path
+
+
+def _export_hash(path: Path) -> str:
+    """Hash an export. A `.gltf` also covers the buffers and images it points to."""
+    own = sha256_file(path)
+    if path.suffix.lower() != ".gltf":
+        return own
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return own
+    if not isinstance(document, dict):
+        return own
+    uris = [str(entry.get("uri", "")) for key in ("buffers", "images") for entry in document.get(key, [])]
+    files = {uri: path.parent / unquote(uri) for uri in uris if uri and not uri.startswith("data:")}
+    linked = {uri: sha256_file(file) if file.is_file() else "MISSING" for uri, file in files.items()}
+    return sha256_json({"gltf": own, "linked": linked}) if linked else own
 
 
 def mark_target_synced(
@@ -64,7 +82,7 @@ class IncrementalPlanner:
     def _compute_exports_hash(self, exports: List[Path]) -> str:
         if not exports:
             return "NO_EXPORTS"
-        return sha256_json({p.name: sha256_file(p) for p in exports})
+        return sha256_json({p.name: _export_hash(p) for p in exports})
 
     def create_plan(
         self,

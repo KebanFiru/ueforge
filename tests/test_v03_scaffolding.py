@@ -84,7 +84,7 @@ properties = { TeamId = 1, HullRef = "/Game/Materials/MI_Team_Red" }
             self.assertTrue(out_script.exists())
 
             created_assets = {}
-            saved_dirs = []
+            saved_assets = []
             compiled_bps = []
             mapped_keys = []
             recompiled_mats = []
@@ -160,7 +160,7 @@ properties = { TeamId = 1, HullRef = "/Game/Materials/MI_Team_Red" }
             unreal_mod.EditorAssetLibrary = types.SimpleNamespace(
                 does_asset_exist=lambda p: p in created_assets,
                 load_asset=lambda p: created_assets.get(p),
-                save_directory=lambda d, **kw: saved_dirs.append(d),
+                save_asset=lambda p, **kw: saved_assets.append(p),
             )
             def _create_asset(name, dest, cls, factory):
                 a = FakeAsset(name)
@@ -191,7 +191,7 @@ properties = { TeamId = 1, HullRef = "/Game/Materials/MI_Team_Red" }
             self.assertEqual(compiled_bps, ["BP_Ship"])
             self.assertEqual(recompiled_mats, ["M_Ocean_Gerstner"])
             self.assertEqual(len(mapped_keys), 5)
-            self.assertEqual(sorted(saved_dirs), ["/Game/Blueprints", "/Game/Input", "/Game/Materials"])
+            self.assertEqual(set(saved_assets), set(created_assets))
 
             old_cwd = Path.cwd()
             os.chdir(root)

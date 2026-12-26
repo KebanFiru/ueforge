@@ -6,10 +6,12 @@ import fnmatch
 import json
 import tempfile
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from ueforge.core.protocols import CommandExecutor
 from ueforge.domain.models import BuildPlan, Manifest, PlannedTarget
+from ueforge.planning.hasher import sha256_file, sha256_json
+from ueforge.planning.state_store import get_cache_dir
 from ueforge.preflight.references import _FORMAT
 from ueforge.preflight.report import ERROR, WARNING, Finding
 
@@ -17,6 +19,17 @@ INSPECT_SCRIPT = Path(__file__).resolve().parent / "_inspect_models.py"
 
 # Unreal's CharacterMovement defaults.
 WALK_DEFAULTS = {"radius": 34.0, "height": 176.0, "step_height": 45.0, "max_slope_deg": 44.76, "cell": 20.0}
+
+
+CACHE_FILE_NAME = "preflight_cache.json"
+
+
+def _load_cache(path: Path) -> Dict[str, Dict[str, Any]]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return {"models": dict(data["models"]), "walks": dict(data["walks"])}
+    except (OSError, ValueError, KeyError, TypeError):  # Absent or damaged: measure again
+        return {"models": {}, "walks": {}}
 
 
 def check_models(
@@ -47,28 +60,53 @@ def check_models(
     inspect = sorted(exports) if run_models else []
     if not inspect and not walks:
         return findings
-    if not blender_bin:
-        severity = ERROR if blender_required else WARNING
-        findings.append(Finding(severity, "models", "blender", "Blender not found: model and walk checks were skipped"))
-        return findings
 
-    with tempfile.TemporaryDirectory() as folder:
-        request, result = Path(folder) / "request.json", Path(folder) / "result.json"
-        request.write_text(json.dumps({"inspect": inspect, "walks": walks}), encoding="utf-8")
-        rc, output = executor.run_captured(  # Blender is chatty; keep stdout for the findings
-            [blender_bin, "--background", "--python-exit-code", "1", "--python", str(INSPECT_SCRIPT), "--",
-             str(request), str(result)],
-            cwd=Path(plan.root),
-        )
-        if rc != 0 or not result.is_file():
-            tail = " | ".join(output.strip().splitlines()[-6:])
-            findings.append(Finding(ERROR, "models", "blender", f"inspection failed with exit code {rc}: {tail}"))
+    # Blender only measures files that changed. The verdicts are worked out again on every run,
+    # because they compare files with each other and a broken file has to stay reported.
+    cache_path = get_cache_dir(Path(plan.root)) / CACHE_FILE_NAME
+    cache = _load_cache(cache_path)
+    inspector = sha256_file(INSPECT_SCRIPT)
+    file_hashes = {path: sha256_file(Path(path)) for path in {*inspect, *(w["fbx"] for w in walks)}}
+    model_keys = {path: sha256_json([inspector, file_hashes[path]]) for path in inspect}
+    walk_keys = [
+        sha256_json([inspector, file_hashes[w["fbx"]], {k: v for k, v in w.items() if k != "fbx"}]) for w in walks
+    ]
+    new_models = [path for path in inspect if model_keys[path] not in cache["models"]]
+    new_walks = [i for i, key in enumerate(walk_keys) if key not in cache["walks"]]
+
+    if new_models or new_walks:
+        if not blender_bin:
+            severity = ERROR if blender_required else WARNING
+            message = "Blender not found: model and walk checks were skipped"
+            findings.append(Finding(severity, "models", "blender", message))
             return findings
-        data = json.loads(result.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as folder:
+            request, result = Path(folder) / "request.json", Path(folder) / "result.json"
+            request.write_text(
+                json.dumps({"inspect": new_models, "walks": [walks[i] for i in new_walks]}), encoding="utf-8")
+            rc, output = executor.run_captured(  # Blender is chatty; keep stdout for the findings
+                [blender_bin, "--background", "--python-exit-code", "1", "--python", str(INSPECT_SCRIPT), "--",
+                 str(request), str(result)],
+                cwd=Path(plan.root),
+            )
+            if rc != 0 or not result.is_file():
+                tail = " | ".join(output.strip().splitlines()[-6:])
+                findings.append(Finding(ERROR, "models", "blender", f"inspection failed with exit code {rc}: {tail}"))
+                return findings
+            data = json.loads(result.read_text(encoding="utf-8"))
+        cache["models"].update({model_keys[path]: data["models"][path] for path in new_models})
+        cache["walks"].update({walk_keys[i]: outcome for i, outcome in zip(new_walks, data["walks"])})
+        kept = {  # Drop results of older file versions; a check that did not run keeps its own
+            "models": {k: v for k, v in cache["models"].items() if not run_models or k in model_keys.values()},
+            "walks": {k: v for k, v in cache["walks"].items() if not run_walk or k in walk_keys},
+        }
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        cache_path.write_text(json.dumps(kept) + "\n", encoding="utf-8")
 
-    findings.extend(judge_models(data["models"], exports, config, socket_names or {}))
-    for spec, outcome in zip(walks, data["walks"]):
-        findings.extend(judge_walk(spec, outcome))
+    models = {path: cache["models"][key] for path, key in model_keys.items()}
+    findings.extend(judge_models(models, exports, config, socket_names or {}))
+    for spec, key in zip(walks, walk_keys):
+        findings.extend(judge_walk(spec, cache["walks"][key]))
     return findings
 
 

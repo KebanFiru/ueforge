@@ -25,9 +25,9 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/KebanFiru/euforge"
-Repository = "https://github.com/KebanFiru/euforge"
-Issues = "https://github.com/KebanFiru/euforge/issues"
+Homepage = "https://github.com/KebanFiru/ueforge"
+Repository = "https://github.com/KebanFiru/ueforge"
+Issues = "https://github.com/KebanFiru/ueforge/issues"
 
 [project.scripts]
 ueforge = "ueforge.cli:main"

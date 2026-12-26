@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `scaffold-ue5 --force`.
+- `examples/basic_game`: starter manifest, in-editor import script and Windows setup.
+
+### Changed
+- `sync-ue5` imports only changed targets and `scaffold-ue5` creates only changed entries. Unreal is not
+  started when there is nothing to do. `--emit-only` scripts still contain everything.
+- `preflight` measures only changed FBX files in Blender.
+- Editor scripts save only the assets they touched instead of whole folders.
+- Projects that were synced with 0.5.0a0 should run `sync-ue5 --force` once: sounds imported before their
+  attenuation existed were recorded as finished.
+
+### Fixed
+- Importing an old export hid a changed source from the next `build-assets`.
+- Changes in the buffers and images of a `.gltf` file were not noticed.
+- Slots registered on a skeleton were not saved.
+- Project links pointed to the old repository address.
+
 ## 0.5.0a0
 
 ### Added

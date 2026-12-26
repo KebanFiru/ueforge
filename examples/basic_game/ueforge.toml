@@ -1,0 +1,90 @@
+[project]
+name = "MyGame"
+uproject = "ue5/MyGame.uproject"
+assets_root = "art"
+
+[cpp_build]
+target = "MyGameEditor"
+platform = "Win64"
+configuration = "Development"
+
+# --- Assets: every file a rule matches is picked up, without listing it here -----------------
+
+[[rules]]
+name = "props"
+script_glob = "art/props/*/generate_*.py"     # bpy scripts; use blend_glob for .blend files
+export_glob = "export/*.fbx"
+ue5_dest = "/Game/Props/{asset_name_pascal}"
+profile = "static_mesh"
+priority = 10
+
+# The higher priority wins where two rules match the same file.
+[[rules]]
+name = "breakable_props"
+script_glob = "art/props/breakable_*/generate_*.py"
+export_glob = "export/*.fbx"
+ue5_dest = "/Game/Props/Breakable/{asset_name_pascal}"
+profile = "chaos_source"
+priority = 50
+
+[[rules]]
+name = "characters"
+script_glob = "art/characters/*/generate_*.py"
+export_glob = "export/*.fbx"
+ue5_dest = "/Game/Characters/{asset_name_pascal}"
+profile = "skeletal_mesh"
+
+[[rules]]
+name = "sounds"
+audio_glob = "audio/*.wav"
+ue5_dest = "/Game/Audio"
+profile = "sfx"
+
+# A custom profile, used by the `sounds` rule.
+[profiles.sfx]
+import_as_audio = true
+attenuation_settings = "/Game/Audio/SA_Default"
+volume = 1.0
+
+# --- Editor assets: `ueforge scaffold-ue5` ---------------------------------------------------
+
+[[materials]]
+name = "MPC_World"
+dest = "/Game/Materials"
+kind = "mpc"
+scalar_params = { WindStrength = 1.0 }
+
+[[enhanced_input]]
+context_name = "IMC_Default"
+dest = "/Game/Input"
+actions = [
+    { name = "IA_Move", value_type = "Axis2D", keys = ["W", "S", "A", "D"] },
+    { name = "IA_Jump", value_type = "Boolean", keys = ["SpaceBar"] },
+]
+
+[[blueprints]]
+name = "BP_Door"
+dest = "/Game/Blueprints"
+parent_class = "/Script/MyGame.DoorActor"
+properties = { OpenAngle = 90.0 }
+
+[[sound_attenuations]]
+name = "SA_Default"
+dest = "/Game/Audio"
+inner_radius = 400.0
+falloff_distance = 4000.0
+
+# --- Checks ----------------------------------------------------------------------------------
+
+[[tests]]
+name = "core"
+command = "ctest --test-dir build --output-on-failure"
+
+[preflight]
+external_assets = ["/Game/Maps/*"]            # made by hand in the editor
+require_collision = ["SM_House"]
+
+[[preflight.walk]]                            # can the player walk in through the door?
+mesh = "SM_House"
+start = [300, 0, 0]
+goals = [{ name = "living room", point = [0, 0, 20] }]

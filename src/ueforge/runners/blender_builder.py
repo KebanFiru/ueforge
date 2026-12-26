@@ -27,6 +27,15 @@ class BlenderAssetBuilder:
         handler = self._sources.get_by_kind(target.source_kind)
         return handler.build_command(blender_bin, target)
 
+    @staticmethod
+    def _needs_build(target: PlannedTarget, built_hash: Optional[str]) -> bool:
+        if target.reason == "forced" or not target.exports_found:
+            return True
+        if built_hash is None:  # Exports that came with the checkout count once they were imported
+            return target.status == "DIRTY"
+        # Not target.status: an import of the old export also marks the target up to date.
+        return built_hash != target.input_hash
+
     def build(
         self,
         plan: BuildPlan,
@@ -34,16 +43,12 @@ class BlenderAssetBuilder:
         blender_bin: Optional[str] = None,
     ) -> BuildAssetsResult:
         result = BuildAssetsResult()
-        dirty = [t for t in plan.targets if t.status == "DIRTY"]
-        result.skipped = len(plan.targets) - len(dirty)
-
         root = Path(plan.root)
         state = self._state.load(root)
         commands: List[tuple[PlannedTarget, List[str]]] = []
         resolved_bin = blender_bin or self._toolchain.find_blender()
-        for target in dirty:
-            prev_blender_hash = state.get(target.target_id, {}).get("last_blender_input_hash")
-            if target.reason != "forced" and prev_blender_hash == target.input_hash and bool(target.exports_found):
+        for target in plan.targets:
+            if not self._needs_build(target, state.get(target.target_id, {}).get("last_blender_input_hash")):
                 result.skipped += 1
                 continue
             cmd = self.build_command(resolved_bin or "blender", target)
@@ -74,6 +79,9 @@ class BlenderAssetBuilder:
                 rc = 1
             if rc != 0:
                 result.failed.append(target.target_id)
+                # The old export may still be there; an empty hash makes the next run try again.
+                state[target.target_id] = {**state.get(target.target_id, {}), "last_blender_input_hash": ""}
+                self._state.save(root, state)
                 print(f"[ueforge] FAILED ({rc}): {target.target_id}")
             else:
                 entry = dict(state.get(target.target_id, {}))

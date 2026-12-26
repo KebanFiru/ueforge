@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
+from dataclasses import replace
 from pathlib import Path
 from typing import List, Optional
 
 from ueforge.core.protocols import CommandExecutor, StateStore, ToolchainLocator
-from ueforge.domain.models import BuildPlan, ImportEntry
+from ueforge.domain.models import BuildPlan, ImportEntry, PlannedTarget
 from ueforge.planning.planner import mark_target_synced
 from ueforge.planning.state_store import get_cache_dir
 from ueforge.runners.editor_report import read_report, report_path
@@ -81,9 +83,12 @@ IMPORT_ITEMS = json.loads({payload_json!r})
 WARNINGS = []
 ERRORS = []
 FAILED = set()
+WARNED = set()
+RETRY = set()  # Imported, but something they refer to does not exist yet
 
 
-def _warn(message: str) -> None:
+def _warn(target_id: str, message: str) -> None:
+    WARNED.add(target_id)
     WARNINGS.append(message)
     unreal.log_warning(f"[ueforge] {{message}}")
 
@@ -111,7 +116,8 @@ def _run_tasks(asset_tools, queued: list) -> int:
 def _write_report(imported: int) -> None:
     folder = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()), "ueforge")
     os.makedirs(folder, exist_ok=True)
-    report = {{"imported": imported, "failed": sorted(FAILED), "warnings": WARNINGS, "errors": ERRORS}}
+    report = {{"imported": imported, "failed": sorted(FAILED), "retry": sorted(RETRY), "warned": sorted(WARNED),
+              "warnings": WARNINGS, "errors": ERRORS}}
     with open(os.path.join(folder, "import_report.json"), "w", encoding="utf-8") as handle:
         json.dump(report, handle, indent=2)
 
@@ -185,10 +191,11 @@ def _is_audio(path: Path, profile: dict) -> bool:
 
 def _configure_sound_wave(item: dict, asset_path: Path) -> None:
     profile = item["profile"]
+    target_id = item["target_id"]
     asset_ref = f"{{item['ue5_dest'].rstrip('/')}}/{{asset_path.stem}}"
     sound = unreal.EditorAssetLibrary.load_asset(asset_ref)
     if sound is None:
-        _warn(f"{{asset_ref}} was not found after import, so its settings were not applied")
+        _warn(target_id, f"{{asset_ref}} was not found after import, so its settings were not applied")
         return
     for prop_name, prop_val in (
         ("looping", bool(profile.get("looping", False))),
@@ -198,18 +205,19 @@ def _configure_sound_wave(item: dict, asset_path: Path) -> None:
         try:
             sound.set_editor_property(prop_name, prop_val)
         except Exception as exc:
-            _warn(f"{{asset_ref}}: could not set {{prop_name}}: {{exc}}")
+            _warn(target_id, f"{{asset_ref}}: could not set {{prop_name}}: {{exc}}")
     for ref_key in ("attenuation_settings", "sound_class"):
         ref_path = str(profile.get(ref_key, "")).strip()
         if ref_path:
             loaded = unreal.EditorAssetLibrary.load_asset(ref_path)
             if loaded is None:
-                _warn(f"{{asset_ref}}: {{ref_path}} does not exist yet (run scaffold-ue5, then sync again)")
+                RETRY.add(target_id)
+                _warn(target_id, f"{{asset_ref}}: {{ref_path}} does not exist yet (run scaffold-ue5, then sync again)")
                 continue
             try:
                 sound.set_editor_property(ref_key, loaded)
             except Exception as exc:
-                _warn(f"{{asset_ref}}: could not set {{ref_key}}: {{exc}}")
+                _warn(target_id, f"{{asset_ref}}: could not set {{ref_key}}: {{exc}}")
 
 
 def _import_via_interchange(asset_path: Path, ue5_dest: str) -> bool:
@@ -295,8 +303,8 @@ def import_all_assets(skip_missing: bool = False) -> int:
     for item, asset_path in audio_items:
         _configure_sound_wave(item, asset_path)
 
-    for dest in sorted(mesh_dest_dirs):
-        unreal.EditorAssetLibrary.save_directory(dest, only_if_is_dirty=False, recursive=True)
+    for dest in sorted(mesh_dest_dirs):  # Only what this run touched, not its neighbours
+        unreal.EditorAssetLibrary.save_directory(dest, only_if_is_dirty=True, recursive=True)
     all_dest_dirs.update(mesh_dest_dirs)
 
     # Pass 2: import animation-only FBX clips bound to their target skeletons.
@@ -320,7 +328,7 @@ def import_all_assets(skip_missing: bool = False) -> int:
     imported_count += _run_tasks(asset_tools, anim_tasks)
 
     for dest in sorted(anim_dest_dirs):
-        unreal.EditorAssetLibrary.save_directory(dest, only_if_is_dirty=False, recursive=True)
+        unreal.EditorAssetLibrary.save_directory(dest, only_if_is_dirty=True, recursive=True)
     all_dest_dirs.update(anim_dest_dirs)
 
     _write_report(imported_count)
@@ -331,6 +339,22 @@ def import_all_assets(skip_missing: bool = False) -> int:
 if __name__ == "__main__":
     import_all_assets()
 '''
+
+
+def _content_is_gone(plan: BuildPlan, target: PlannedTarget) -> bool:
+    """True when the imported asset was deleted from Content.
+
+    Only sounds have a predictable asset name; for the rest, look for any asset in the target's folder.
+    """
+    ue5_dest = target.ue5_dest
+    if not plan.uproject or not ue5_dest.startswith("/Game/"):
+        return False
+    content = (Path(plan.root) / plan.uproject).resolve().parent / "Content"
+    folder = content / ue5_dest.removeprefix("/Game/")
+    stem = Path(target.source_rel).stem
+    if target.source_kind == "raw_audio" and re.fullmatch(r"\w+", stem, re.ASCII):  # Unreal renames other names
+        return not (folder / f"{stem}.uasset").is_file()
+    return next(folder.rglob("*.uasset"), None) is None
 
 
 class UE5ImportService:
@@ -364,6 +388,48 @@ class UE5ImportService:
         target_path.write_text(script_text, encoding="utf-8")
         return target_path
 
+    def pending(self, plan: BuildPlan) -> BuildPlan:
+        """The part of the plan that has to be imported: changed since the last import, or gone from Content.
+
+        Animations also follow when the skeletal mesh that owns their skeleton is imported again.
+        """
+        exported = [t for t in plan.targets if t.exports_found]
+        chosen = {t.target_id for t in exported if t.status == "DIRTY" or _content_is_gone(plan, t)}
+        rigs = tuple(f"{t.ue5_dest}/" for t in exported
+                     if t.target_id in chosen and t.profile.get("import_as_skeletal"))
+        targets = [
+            t for t in exported
+            if t.target_id in chosen or (rigs and str(t.profile.get("skeleton_path", "")).startswith(rigs))
+        ]
+        return replace(plan, targets=targets, total_targets=len(targets),
+                       dirty_targets=len(targets), up_to_date_targets=0)
+
+    def record_import(self, plan: BuildPlan, strict: bool = False) -> None:
+        """Read the report of a finished import of `plan`, remember what succeeded, raise on problems."""
+        self._remember(plan, strict)
+        read_report(report_path(Path(plan.root), plan.uproject, "import"), strict=strict)
+
+    def _remember(self, plan: BuildPlan, strict: bool) -> None:
+        root = Path(plan.root)
+        path = report_path(root, plan.uproject, "import")
+        if path.is_file():
+            report = json.loads(path.read_text(encoding="utf-8"))
+            unfinished = {*report.get("failed", []), *report.get("retry", [])}
+            if strict:
+                unfinished.update(report.get("warned", []))
+            state = self._state.load(root)
+            for t in plan.targets:
+                if not t.exports_found:
+                    continue
+                if t.target_id not in unfinished:
+                    mark_target_synced(state, t, stage="ue5_import")
+                    if t.profile.get("import_as_skeletal"):  # Its slots have to be registered again
+                        rig = f"{t.ue5_dest}/"
+                        state = {k: v for k, v in state.items() if not str(v.get("skeleton", "")).startswith(rig)}
+                elif t.target_id in state:  # A forced run can fail on a target that was up to date
+                    state[t.target_id].pop("exports_hash", None)
+            self._state.save(root, state)
+
     def sync(
         self,
         plan: BuildPlan,
@@ -372,19 +438,29 @@ class UE5ImportService:
         unreal_cmd: Optional[str] = None,
         include_missing: bool = False,
         strict: bool = False,
-    ) -> Path:
-        script_path = self.emit_script(plan, output_path=output_path, include_missing=include_missing)
-        print(f"[ueforge] Emitted UE5 import script -> {script_path}")
+    ) -> Optional[Path]:
+        """Import the changed targets. `emit_only` writes a script for every target instead, because it
+        may run on a machine whose state is unknown here. Returns None when there was nothing to do."""
         missing = [t.target_id for t in plan.targets if not t.exports_found]
         if missing:
             shown = ", ".join(missing[:8]) + (" ..." if len(missing) > 8 else "")
             print(f"[ueforge] Warning: {len(missing)} target(s) have no export and are not imported: {shown}")
 
         if emit_only:
+            script_path = self.emit_script(plan, output_path=output_path, include_missing=include_missing)
+            print(f"[ueforge] Emitted UE5 import script -> {script_path}")
             return script_path
 
         if not plan.uproject:
             raise RuntimeError("Manifest [project].uproject is empty; cannot launch UnrealEditor-Cmd.")
+
+        pending = self.pending(plan)
+        skipped = len(plan.targets) - len(missing) - len(pending.targets)
+        print(f"[ueforge] UE5 import: {len(pending.targets)} changed, {skipped} up to date")
+        if not pending.targets and not (include_missing and missing):
+            if strict and missing:
+                raise RuntimeError(f"{len(missing)} target(s) have no export")
+            return None
 
         editor_bin = unreal_cmd or self._toolchain.find_unreal_editor_cmd()
         if not editor_bin:
@@ -393,6 +469,10 @@ class UE5ImportService:
                 "or run with --emit-only to generate the portable import script."
             )
 
+        if include_missing:
+            pending.targets.extend(t for t in plan.targets if not t.exports_found)
+        script_path = self.emit_script(pending, output_path=output_path, include_missing=include_missing)
+        print(f"[ueforge] Emitted UE5 import script -> {script_path}")
         root = Path(plan.root)
         uproject_abs = (root / plan.uproject).resolve()
         cmd = [
@@ -409,16 +489,10 @@ class UE5ImportService:
         print(f"[ueforge] Running UE5 import: {' '.join(cmd)}")
         rc = self._executor.run(cmd, cwd=root)
         if rc != 0:
+            self._remember(pending, strict)  # A report means the script itself finished
             raise RuntimeError(f"UnrealEditor-Cmd failed with exit code {rc}")
 
-        failed = set(json.loads(report.read_text(encoding="utf-8")).get("failed", [])) if report.is_file() else None
-        if failed is not None:
-            state = self._state.load(root)
-            for t in plan.targets:
-                if t.exports_found and t.target_id not in failed:
-                    mark_target_synced(state, t, stage="ue5_import")
-            self._state.save(root, state)
-        read_report(report, strict=strict)
+        self.record_import(pending, strict=strict)
         if strict and missing:
             raise RuntimeError(f"{len(missing)} target(s) have no export")
         return script_path

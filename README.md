@@ -2,10 +2,10 @@
 
 **A declarative, incremental Blender → Unreal Engine 5 content pipeline, with checks that run before Unreal does.**
 
-[![CI](https://github.com/KebanFiru/euforge/actions/workflows/ci.yml/badge.svg)](https://github.com/KebanFiru/euforge/actions/workflows/ci.yml)
+[![CI](https://github.com/KebanFiru/ueforge/actions/workflows/ci.yml/badge.svg)](https://github.com/KebanFiru/ueforge/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/ueforge?include_prereleases)](https://pypi.org/project/ueforge/)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/KebanFiru/euforge/blob/main/LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/KebanFiru/ueforge/blob/main/LICENSE)
 
 One manifest (`ueforge.toml`) describes your source art, how it is imported, and which editor assets
 must exist. ueforge builds only what changed, generates the Unreal editor scripts, and tells you what
@@ -13,7 +13,7 @@ is broken while you are still on a machine without the engine.
 
 - **No runtime dependencies.** Python 3.11+ standard library only.
 - **Split workflow.** Author on Linux, macOS or CI; import and compile on a UE5 machine.
-- **Incremental.** SHA-256 over sources, shared dependencies, profiles and exports.
+- **Incremental.** Building, importing, scaffolding and model checks only handle what changed (SHA-256).
 
 ## Install
 
@@ -38,9 +38,29 @@ ueforge init            # starter ueforge.toml
 ueforge verify          # validate the manifest
 ueforge build-assets    # .blend / bpy scripts -> FBX (changed targets only)
 ueforge preflight       # find broken content without Unreal
-ueforge sync-ue5        # import into the project
-ueforge scaffold-ue5    # create editor assets
+ueforge sync-ue5        # import changed files into the project
+ueforge scaffold-ue5    # create changed editor assets
 ```
+
+The [examples](https://github.com/KebanFiru/ueforge/tree/main/examples) folder has a starter
+manifest, an in-editor import script and a Windows setup script.
+
+## Only what changed
+
+| Stage | Runs again for |
+| --- | --- |
+| `build-assets` | Targets whose source, shared dependencies, profile or destination changed, or without an export |
+| `sync-ue5` | Targets whose source or exports changed, or whose assets are gone from `Content/`. Animations follow their skeletal mesh |
+| `scaffold-ue5` | Manifest entries that changed (including their HLSL file and C++ table types), or whose asset is gone. Materials follow their parameter collection, montages and AnimBlueprints their skeleton |
+| `preflight` | Blender only measures changed FBX files; the results are judged on every run, so known problems stay reported |
+
+When nothing changed, neither Blender nor Unreal is started. Anything that failed, or that refers to an
+asset that does not exist yet, is tried again on the next run. Results are kept in `.ueforge/`, which
+should not be committed. `--force` on the first three commands ignores them: use it after editing
+imported assets by hand, or after a C++ change that makes a previously rejected property valid.
+
+`build-cpp` leaves this to UnrealBuildTool, and `test` always runs every hook. The `references` and
+`scaffold` checks of `preflight` read all text files each time, because they compare files with each other.
 
 ## Preflight
 
@@ -109,8 +129,8 @@ falling, crouching and swimming. Passing preflight does not replace a run in the
 | `build-assets` | Export changed Blender targets (`--dry-run`, `--force`, `--filter`) |
 | `preflight` | Engine-free content checks |
 | `watch` | Rebuild on save, optionally `--sync-ue5` |
-| `sync-ue5` | Generate and run the import script (`--emit-only`, `--strict`) |
-| `scaffold-ue5` | Generate and run the scaffold script (`--emit-only`, `--strict`) |
+| `sync-ue5` | Import changed targets (`--force`, `--filter`, `--emit-only`, `--strict`) |
+| `scaffold-ue5` | Create changed editor assets (`--force`, `--emit-only`, `--strict`) |
 | `build-cpp` | Call UnrealBuildTool |
 | `test` | Run `[[tests]]` hooks |
 
@@ -168,10 +188,11 @@ Generated scripts are written to `.ueforge/` and use paths relative to the `.upr
 `sync-ue5` and `scaffold-ue5` run them through `UnrealEditor-Cmd` and read back
 `Saved/ueforge/*_report.json`: a failed import, a missing asset or a script that never finished makes
 the command fail. Properties that editor Python refuses to set are printed as warnings
-(`--strict` turns them into failures).
+(`--strict` turns them into failures). `--emit-only` always writes a script for everything, because it may
+run on another machine.
 
 Run `sync-ue5` first (skeletons), then `scaffold-ue5`, then `sync-ue5` again if your audio profile
-references a sound attenuation or class that scaffolding creates.
+references a sound attenuation or class that scaffolding creates. The second run only imports those sounds.
 
 ## Status and limitations
 
@@ -195,8 +216,8 @@ Layout: `domain/` models, `core/` protocols and source handlers, `manifest/`, `p
 `preflight/`, `runners/`, `infrastructure/` (processes and tool lookup) and `cli/` (composition
 root). Releases are published to PyPI when a `v*` tag is pushed.
 
-See the [changelog](https://github.com/KebanFiru/euforge/blob/main/CHANGELOG.md).
+See the [changelog](https://github.com/KebanFiru/ueforge/blob/main/CHANGELOG.md).
 
 ## License
 
-MIT, see [LICENSE](https://github.com/KebanFiru/euforge/blob/main/LICENSE).
+MIT, see [LICENSE](https://github.com/KebanFiru/ueforge/blob/main/LICENSE).

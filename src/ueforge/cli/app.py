@@ -183,6 +183,7 @@ def _cmd_scaffold_ue5(container: ServiceContainer, args: argparse.Namespace) -> 
             output_path=output,
             unreal_cmd=args.unreal_cmd,
             strict=args.strict,
+            force=args.force,
         )
     except RuntimeError as exc:
         print(f"[ueforge] Error: {exc}", file=sys.stderr)
@@ -268,10 +269,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_bld.set_defaults(handler=_cmd_build_assets)
 
     p_sync = sub.add_parser("sync-ue5", help="Emit UE5 Python import script and optionally execute headless.")
-    p_sync.add_argument("--emit-only", action="store_true", help="Only emit script (no UE5 required)")
+    p_sync.add_argument("--emit-only", action="store_true", help="Only emit a script for all targets (no UE5 required)")
     p_sync.add_argument("--include-missing", action="store_true", help="Include expected FBX paths not yet built")
     p_sync.add_argument("--output", help="Custom output path for generated UE5 Python script")
-    p_sync.add_argument("--force", action="store_true", help="Mark all targets dirty")
+    p_sync.add_argument("--force", action="store_true", help="Import all targets, changed or not")
     p_sync.add_argument("--filter", help="Substring filter")
     p_sync.add_argument("--unreal-cmd", help="Explicit UnrealEditor-Cmd path")
     p_sync.add_argument("--strict", action="store_true", help="Treat editor warnings as failures")
@@ -283,8 +284,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_tst.set_defaults(handler=_cmd_test)
 
     p_scaf = sub.add_parser("scaffold-ue5", help="Generate/run Data-Only Blueprints, Enhanced Input, and Material/HLSL scaffolding.")
-    p_scaf.add_argument("--emit-only", action="store_true", help="Only emit script (no UE5 required)")
+    p_scaf.add_argument("--emit-only", action="store_true", help="Only emit a script for all entries (no UE5 required)")
     p_scaf.add_argument("--output", help="Custom output path for generated UE5 scaffold script")
+    p_scaf.add_argument("--force", action="store_true", help="Recreate every entry, changed or not")
     p_scaf.add_argument("--unreal-cmd", help="Explicit UnrealEditor-Cmd path")
     p_scaf.add_argument("--strict", action="store_true", help="Treat editor warnings as failures")
     p_scaf.set_defaults(handler=_cmd_scaffold_ue5)

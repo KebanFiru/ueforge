@@ -63,7 +63,7 @@ def create_default_container() -> ServiceContainer:
         cpp_builder=CppBuildService(executor, toolchain),
         test_runner=TestRunnerService(executor),
         ue5_importer=ue5_importer,
-        ue5_scaffolder=UE5ScaffoldService(executor, toolchain),
+        ue5_scaffolder=UE5ScaffoldService(executor, toolchain, state_store),
         watcher=WatchService(loader, resolver, planner, blender_builder, ue5_importer),
         preflight=PreflightService(executor, toolchain),
     )
