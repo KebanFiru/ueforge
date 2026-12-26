@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0a0
 
 ### Added
 - `ueforge preview`: draws scenes assembled by a project script (`[[preview]]`) in Blender, with the values the C++
